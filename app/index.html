@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gold Digger Detector · Parody</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%236740dc' d='M2 12l7-8h14l7 8-14 17z'/></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="bar">
+  <h1><svg viewBox="0 0 44 40" aria-hidden="true"><path fill="#7143ed" d="M2 15 10 5H30L38 15 20 36Z"/><path fill="#af92ff" d="M2 15 10 5 15 15 20 36Z"/><path fill="#4921ac" d="M38 15 20 36 26 15Z"/><path fill="#d5c4ff" d="M10 5H30L26 15 20 5 15 15Z"/><path fill="#925fff" d="M15 15 20 5 26 15Z"/><path fill="#f7b52e" stroke="white" stroke-width="1.7" d="M36 0Q37 8 44 9Q37 10 36 18Q35 10 28 9Q35 8 36 0Z"/></svg>Gold Digger Detector</h1>
+  <span class="badge">Parody / Simulated</span>
+</div></header>
+<main>
+<nav aria-label="Mode">
+  <button id="scanMode" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9V5Q4 4 5 4H9M15 4H19Q20 4 20 5V9M20 15V19Q20 20 19 20H15M9 20H5Q4 20 4 19V15M3 12H21"/></svg>Radar</button>
+  <button id="bioMode" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 5 0 0 1 14 0v2"/></svg>Selfie &amp; Bio</button>
+  <button id="talkMode" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2 10v4m5-8v12m5-15v18m5-15v12m5-8v4"/></svg>Talk</button>
+</nav>
+<section id="scan">
+  <div class="viewer">
+    <canvas id="stage" width="1650" height="929" aria-label="People tracked with corner brackets"></canvas>
+    <span class="source" id="name"></span>
+    <button id="controls" aria-label="Radar settings" title="Radar settings"><svg viewBox="0 0 24 24"><path d="M3 7H8M12 7H21M3 17H13M17 17H21"/><circle cx="10" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg></button>
+    <div class="playback">
+      <button id="pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path stroke-width="3"/></svg></button>
+      <time id="clock"></time>
+      <button id="expand" aria-label="Expand video"><svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M20 15V20H15M9 20H4V15"/></svg></button>
+    </div>
+    <button id="divider" role="slider" aria-label="Zone divider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" hidden>↔</button>
+  </div>
+  <button id="retryRadar" hidden>Retry tracking</button>
+</section>
+<section id="selfie" hidden></section>
+<section id="talk" hidden></section>
+<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Processed on your device</footer>
+</main>
+<dialog id="drawer">
+  <form method="dialog"><h2>Radar settings</h2><button aria-label="Close settings">×</button></form>
+  <h3>Demo scene</h3><div id="scenes"></div>
+  <h3>Bracket colors</h3>
+  <div class="pair"><button id="gold">Gold</button><button id="lavender">Lavender</button></div>
+  <label class="check"><input id="drag" type="checkbox"> Compare two groups</label>
+  <label for="rule">Group by</label> <select id="rule"></select>
+  <p id="hint"></p>
+</dialog>
+<div id="message" role="status" hidden></div>
+<input id="file" type="file" accept="video/*" hidden>
+<video id="video" muted loop playsinline hidden></video>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
