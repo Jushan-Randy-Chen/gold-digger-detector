@@ -1,5 +1,6 @@
-import { loadMesh, meshTimestamp } from './face-mesh.js';
-import { scoreBio, profiles } from './bio-parody.js';
+import { loadMesh, meshTimestamp, faceInFrame } from './face-mesh.js';
+import { scoreBio, bioShareText, profiles, surpriseBios } from './bio-parody.js';
+import { BIO_MAX, encodeBio, decodeBio } from './share.js';
 import { resultBar, drawExport } from './hud.js';
 
 const gold = '#f6c445';
@@ -183,21 +184,67 @@ function overlay(c, frame, points, connections) {
   });
 }
 
-export function initSelfie(root, onRecord) {
+const signed = delta => (delta > 0 ? '+' : '−') + Math.abs(delta);
+
+function callouts(c, lines) {
+  const size = 34, step = 57, width = 560;
+  c.save();
+  c.textBaseline = 'middle';
+  lines.forEach(({ line, delta }, i) => {
+    const chars = Array.from(line.trim()), y = H - 16 - step * (lines.length - i), middle = y + 26;
+    const score = signed(delta);
+    c.font = `bold ${size}px Arial`;
+    const lead = c.measureText(score).width + 18;
+    c.font = `${size}px Arial`;
+    let text = chars.join(''), n = Math.min(chars.length, 45);
+    while (n && c.measureText(text).width > width) text = chars.slice(0, --n).join('').trimEnd() + '…';
+    c.beginPath();
+    c.roundRect(16, y, lead + c.measureText(text).width + 44, 51, 25);
+    c.fillStyle = '#181428d9';
+    c.fill();
+    c.fillStyle = '#fff';
+    c.fillText(text, 38 + lead, middle);
+    c.font = `bold ${size}px Arial`;
+    c.fillStyle = delta > 0 ? '#ffdc66' : '#cbb6ff';
+    c.fillText(score, 38, middle);
+  });
+  c.restore();
+}
+
+// The model misses faces that are small in the picture, so look at the whole photo, then at closer square crops.
+// The whole photo comes twice because the first look can still follow the previous picture's face.
+function photoRegions(w, h) {
+  const whole = { x: 0, y: 0, w, h }, regions = [whole, whole], short = Math.min(w, h);
+  for (const side of [short, short * .55]) {
+    const spots = length => {
+      const n = Math.ceil((length - side) / (side / 2));
+      return Array.from({ length: n + 1 }, (_, i) => n && i * (length - side) / n);
+    };
+    const off = ({ x, y }) => Math.hypot(x + side / 2 - w / 2, y + side / 2 - h / 2);
+    regions.push(...spots(h).flatMap(y => spots(w).map(x => ({ x, y, w: side, h: side }))).sort((a, b) => off(a) - off(b)));
+  }
+  return regions;
+}
+
+const brokenLink = 'That bio link is broken. Here’s this one instead.';
+
+export function initSelfie(root, onRecord, load = loadMesh) {
   root.innerHTML = `
     <div class="viewer sf-main">
-      <canvas width="1100" height="650" class="sf-stage" aria-label="Portrait with a decorative face mesh"></canvas>
+      <canvas width="1100" height="650" class="sf-stage" aria-label="Portrait or photo with a face mesh"></canvas>
       <span class="source">Demo portrait</span>
     </div>
     ${resultBar('selfie')}
     <input type="file" accept="image/*" hidden>
     <div class="sf-note" role="status"></div>
     <div class="editor">
-      <label for="mock-bio">Fictional bio</label>
+      <div class="sf-head"><label for="mock-bio">Fictional bio</label>
       <span>Only the text affects your score.</span>
-      <textarea id="mock-bio" spellcheck="false" rows="3" maxlength="5000" placeholder="Try a coffee walk or a private jet…"></textarea>
+      <button class="sf-surprise">Surprise me</button></div>
+      <textarea id="mock-bio" spellcheck="false" rows="3" maxlength="${BIO_MAX}" placeholder="Try a coffee walk or a private jet…"></textarea>
     </div>
     <details><summary>Details</summary>
+      <h3>Lines that moved the meter</h3><ol class="sf-lines"></ol>
       <h3>Try another fictional bio</h3><div class="sf-cards"></div>
       <h3>Score changes</h3><div class="sf-signals"></div>
     </details>`;
@@ -210,17 +257,58 @@ export function initSelfie(root, onRecord) {
   video.muted = true;
   video.playsInline = true;
   const simulated = simulatedMesh();
+  const punchline = document.createElement('span');
+  punchline.className = 'sf-sub';
+  $('.result b').after(punchline);
   let result, image, name;
-  let token = 0, live = false, model, edges, landmarks, lastTime = -1, lastTimestamp = -1;
+  let token = 0, live = false, model, edges, loading, landmarks, lastTime = -1, lastTimestamp = -1;
+  // Mesh for the still image: the drawing for built-in portraits, real points for a photo,
+  // null when the photo has no face, undefined until the model has looked.
+  let mesh, search, photoNote = '';
+  const note = text => { $('.sf-note').textContent = text; };
+  const fallback = () => mesh === simulated ? 'The preview is simulated.' : 'Back to your photo.';
+  // One shared load, so switching sources never starts a second one or drops the first.
+  function getModel() {
+    if (model) return Promise.resolve();
+    if (loading) return loading;
+    let late = false, timer;
+    const attempt = load(() => !late);
+    const limit = new Promise((_, reject) => { timer = setTimeout(reject, 45000, new Error('Face model timed out.')); });
+    return loading = Promise.race([attempt, limit]).then(loaded => {
+      model = loaded.detector;
+      edges = loaded.edges;
+    }, error => {
+      late = true;
+      attempt.then(loaded => loaded?.detector.close(), () => {});
+      throw error;
+    }).finally(() => {
+      clearTimeout(timer);
+      loading = null;
+    });
+  }
   function score() {
     result = scoreBio(bio.value);
     $('strong').textContent = result.score + ' / 100';
     $('.result b').textContent = result.verdict;
+    punchline.textContent = result.subtitle;
+    const top = $('.sf-lines');
+    top.textContent = result.topLines.length ? '' :
+      result.signals.length ? 'Every line broke even. The accountant is thrilled.' : 'Nothing yet. Your bio is suspiciously normal.';
+    for (const {line,delta,reasons} of result.topLines) {
+      const row = document.createElement('li'), points = document.createElement('b');
+      const quote = document.createElement('span'), why = document.createElement('small');
+      points.textContent = signed(delta);
+      quote.textContent = line.trim();
+      why.textContent = reasons.join(', ');
+      quote.append(why);
+      row.append(points, quote);
+      top.append(row);
+    }
     const list = $('.sf-signals');
     list.textContent = result.signals.length ? '' : 'No matching phrases yet.';
     for (const {label,delta} of result.signals) {
       const row = document.createElement('div');
-      row.textContent = label + ' ' + (delta > 0 ? '+' : '') + delta;
+      row.textContent = label + ' ' + signed(delta);
       list.append(row);
     }
   }
@@ -228,16 +316,17 @@ export function initSelfie(root, onRecord) {
     token++;
     video.srcObject?.getTracks().forEach(track => track.stop());
     video.srcObject = null;
-    landmarks = null;
+    landmarks = search = null;
     lastTime = -1;
     live = false;
     camera.textContent = 'Use webcam';
-    $('.sf-note').textContent = '';
+    note(photoNote);
   }
-  function changeSource(index, source, title) {
+  function changeSource(index, source, title, points) {
+    photoNote = '';
     stop();
-    if (image !== source) image?.close?.();
     image = source;
+    mesh = points;
     name = title;
     Array.from(cards.children).forEach((button, i) => button.setAttribute('aria-pressed', index === i));
   }
@@ -250,14 +339,39 @@ export function initSelfie(root, onRecord) {
     text.textContent = handle;
     button.append(thumb, text);
     button.onclick = () => {
-      changeSource(i, art[i], 'Demo portrait');
-      bio.value = caption;
-      score();
+      changeSource(i, art[i], 'Demo portrait', simulated);
+      edit(caption);
     };
     cards.append(button);
   });
-  cards.firstChild.click();
-  bio.oninput = score;
+  changeSource(0, art[0], 'Demo portrait', simulated);
+  setBio(profiles[0].bio);
+  function setBio(text) {
+    bio.value = text;
+    score();
+  }
+  function linkNote(show) {
+    if (show || $('.sf-note').textContent === brokenLink) $('.sf-note').textContent = show ? brokenLink : '';
+  }
+  // The address bar must not keep a bio that is no longer in the box.
+  function edit(text) {
+    if (location.hash.startsWith('#bio=')) history.replaceState(null, '', location.pathname + location.search);
+    linkNote(false);
+    text == null ? score() : setBio(text);
+  }
+  bio.oninput = () => edit();
+  function loadLink() {
+    if (!location.hash.startsWith('#bio=')) return;
+    const shared = decodeBio(location.hash);
+    if (shared) setBio(shared);
+    linkNote(!shared);
+  }
+  loadLink();
+  addEventListener('hashchange', loadLink);
+  $('.sf-surprise').onclick = () => {
+    const others = surpriseBios.filter(text => text !== bio.value);
+    edit(others[Math.floor(Math.random() * others.length)]);
+  };
   const input = $('input');
   async function photo(file) {
     if (!file) return;
@@ -266,10 +380,61 @@ export function initSelfie(root, onRecord) {
     try {
       const bitmap = await createImageBitmap(file);
       if (id !== token) return bitmap.close();
-      changeSource(-1, bitmap, 'Local photo');
+      const still = surface(), scale = Math.min(W / bitmap.width, H / bitmap.height), pen = still.getContext('2d');
+      still.width = Math.max(1, Math.round(bitmap.width * scale));
+      still.height = Math.max(1, Math.round(bitmap.height * scale));
+      pen.imageSmoothingQuality = 'high';
+      pen.drawImage(bitmap, 0, 0, still.width, still.height);
+      bitmap.close();
+      changeSource(-1, still, 'Local photo');
+      loadPhotoMesh(still);
     } catch {
-      $('.sf-note').textContent = 'Could not open this picture. Try a JPEG or PNG.';
+      if (id === token) note('Could not open this picture. Try a JPEG or PNG.');
     }
+  }
+  function setPhotoNote(text) {
+    photoNote = text;
+    if (!live) note(text);
+  }
+  async function loadPhotoMesh(still) {
+    if (!model && !navigator.onLine) return setPhotoNote('The face mesh needs a connection. Showing the photo without it.');
+    setPhotoNote('Looking for a face…');
+    try {
+      await getModel();
+    } catch {
+      if (image === still) setPhotoNote('Face mesh unavailable. Showing the photo without it.');
+    }
+  }
+  function* searchPhoto(rect) {
+    const crop = document.createElement('canvas'), scale = rect.w / image.width;
+    for (const { x, y, w, h } of photoRegions(image.width, image.height)) {
+      crop.width = Math.round(w);
+      crop.height = Math.round(h);
+      crop.getContext('2d').drawImage(image, x, y, w, h, 0, 0, crop.width, crop.height);
+      const place = { x: rect.x + x * scale, y: rect.y + y * scale, w: w * scale, h: h * scale };
+      let points;
+      // Extra looks at a found face let the points settle.
+      for (let i = 0; i < 3 && (points || !i); i++) {
+        lastTimestamp = meshTimestamp(lastTimestamp + 99, performance.now());
+        points = faceInFrame(model, crop, place, lastTimestamp);
+      }
+      if (points) return points;
+      yield;
+    }
+    return null;
+  }
+  // One region per frame, so the page stays responsive.
+  function findPhotoFace(rect) {
+    try {
+      const { done, value } = (search ??= searchPhoto(rect)).next();
+      if (!done) return;
+      mesh = value;
+      setPhotoNote(mesh ? '' : 'No face found, so no mesh. The bio still counts.');
+    } catch {
+      mesh = null;
+      setPhotoNote('Face mesh unavailable. Showing the photo without it.');
+    }
+    search = null;
   }
   input.onchange = () => { photo(input.files[0]); input.value = ''; };
   $('.sf-file').onclick = () => input.click();
@@ -279,32 +444,33 @@ export function initSelfie(root, onRecord) {
 
   $('.webcam').onclick = async () => {
     if (live) return stop();
-    if (!navigator.onLine) {
-      $('.sf-note').textContent = 'Live mesh needs a connection. The preview is simulated.';
+    if (!model && !navigator.onLine) {
+      note('Live mesh needs a connection. ' + fallback());
       return;
     }
     const id = ++token;
     live = true;
     camera.textContent = 'Cancel';
-    $('.sf-note').textContent = 'Loading face tracking…';
+    note('Loading face tracking…');
     try {
-      if (!model) {
-        const loaded = await loadMesh(() => token === id);
-        if (token !== id) return loaded?.detector.close();
-        model = loaded.detector;
-        edges = loaded.edges;
-      }
+      await getModel();
+      if (token !== id) return;
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       if (token !== id) return stream.getTracks().forEach(track => track.stop());
       video.srcObject = stream;
+      stream.getVideoTracks()[0].onended = () => {
+        if (token !== id) return;
+        stop();
+        note('The camera disconnected. ' + fallback());
+      };
       await video.play();
       if (token !== id) return;
       camera.textContent = 'Stop camera';
-      $('.sf-note').textContent = '';
+      note('');
     } catch {
       if (token !== id) return;
       stop();
-      $('.sf-note').textContent = 'Mesh unavailable. Check camera access and connection. The preview is simulated.';
+      note('Mesh unavailable. Check camera access and connection. ' + fallback());
     }
   };
 
@@ -315,26 +481,33 @@ export function initSelfie(root, onRecord) {
     const source = playing ? video : image;
     const w = source.videoWidth || source.width, h = source.videoHeight || source.height;
     const scale = Math.min(W / w, H / h);
+    const rect = { x: (W - w * scale) / 2, y: (H - h * scale) / 2, w: w * scale, h: h * scale };
     context.fillStyle = '#10192b';
     context.fillRect(0, 0, W, H);
-    context.drawImage(source, (W - w * scale) / 2, (H - h * scale) / 2, w * scale, h * scale);
+    context.drawImage(source, rect.x, rect.y, rect.w, rect.h);
     if (playing && video.currentTime - lastTime > .065) {
       lastTime = video.currentTime;
       try {
         lastTimestamp = meshTimestamp(lastTimestamp, performance.now());
-        const points = model.detectForVideo(frame, lastTimestamp).faceLandmarks[0];
-        landmarks = points?.length >= 478 ? points.map(p => ({ x: p.x * W, y: p.y * H })) : null;
+        landmarks = faceInFrame(model, video, rect, lastTimestamp);
       } catch {
         stop();
-        $('.sf-note').textContent = 'Live mesh paused. The preview is simulated.';
+        note('Live mesh paused. ' + fallback());
       }
-    }
+    } else if (!live && mesh === undefined && model) findPhotoFace(rect);
     const sourceName = playing ? 'Webcam' : name;
     if ($('.source').textContent !== sourceName) $('.source').textContent = sourceName;
-    if (playing && !landmarks) c.drawImage(frame,0,0);
-    else overlay(c, frame, landmarks || simulated, landmarks && edges);
+    const points = playing ? landmarks : mesh;
+    if (points) overlay(c, frame, points, points !== simulated && edges);
+    else c.drawImage(frame, 0, 0);
+    callouts(c, result.topLines);
   }
-  return { tick, drawExport: ctx => drawExport(ctx,screen,result.score+' / 100',result.verdict), stop };
+  return {
+    tick, stop,
+    drawExport: ctx => drawExport(ctx, screen, result.score + ' / 100', result.verdict + '. ' + result.subtitle),
+    shareText: () => bioShareText(result),
+    shareHash: () => encodeBio(bio.value),
+  };
 }
 
 export { surface, portrait, simulatedMesh, overlay };

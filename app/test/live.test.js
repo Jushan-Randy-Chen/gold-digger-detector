@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {faceMetrics, meshTimestamp, releaseMetrics} from '../src/face-mesh.js';
+import {faceInFrame, faceMetrics, meshTimestamp, releaseMetrics} from '../src/face-mesh.js';
 import {liveScore} from '../src/talk-timing.js';
 import {detect,videoRect} from '../src/detector.js';
 import {VIEW} from '../src/view.js';
@@ -36,12 +36,40 @@ test('head offset changes sign and survives scaling and rotation',()=>{
 
 test('movement bonuses expire, typed jokes survive face loss, extremes clamp',()=>{
   const samples = [{time:0,blinks:0,moves:0,yaw:0},{time:1,blinks:1,moves:2,yaw:.5}];
-  assert.equal(liveScore(samples,1,'vesting cliff').score,78);
-  assert.equal(liveScore(samples,2.1).score,58);
+  assert.equal(liveScore(samples,1,'vesting cliff').score,77);
+  assert.equal(liveScore(samples,2.1).score,50);
   assert.equal(liveScore([],4,'vesting cliff').score,58);
   assert.equal(liveScore(samples,4).score,50);
   assert.equal(liveScore(samples,1,'yacht '.repeat(20)).score,100);
   assert.equal(liveScore([],1,'split the bill '.repeat(10)).score,0);
+});
+
+test('only head movement scores: held angles, landmark jitter and tracking gaps earn nothing',()=>{
+  const hold = (yaw,segment=0) => Array.from({length:60},(_,i)=>({time:i/30,blinks:0,moves:0,yaw:yaw+.03*Math.sin(i*2.4),segment}));
+  for (const yaw of [-.8,-.3,0,.1,.3,.5,1]) assert.deepEqual(liveScore(hold(yaw),1.97),{score:50,verdict:'DUTCH BY DESIGN'});
+  const turn = [0,.2,.4,.6].map((yaw,i)=>({time:i/2,blinks:0,moves:0,yaw,segment:0}));
+  assert.equal(liveScore(turn,1.5).score,58);
+  assert.equal(liveScore(turn.map(s=>({...s,yaw:-s.yaw})),1.5).score,58);
+  assert.equal(liveScore(turn,4).score,50);
+  assert.equal(liveScore([...hold(-.5,0).slice(0,30),...hold(.5,1).slice(30)],1.97).score,50);
+});
+
+test('losing the face starts a new stretch for head turns',()=>{
+  const left = faceMetrics(landmarks(22,2,25)), right = faceMetrics(landmarks(22,2,75),releaseMetrics(left));
+  assert.notEqual(left.segment,right.segment);
+  assert.equal(faceMetrics(landmarks(22,2,75),left).segment,left.segment);
+  assert.equal(liveScore([left,right].map((s,time)=>({...s,time})),1).score,50);
+});
+
+test('the face model sees the bare picture and its points land inside the picture on the stage',()=>{
+  const source = {width:366,height:650}, rect = {x:367,y:0,w:366,h:650}, seen = [];
+  const detector = found=>({detectForVideo:(...args)=>{ seen.push(args); return {faceLandmarks:found}; }});
+  const face = Array.from({length:478},(_,i)=>({x:i/477,y:1-i/477}));
+  const points = faceInFrame(detector([face]),source,rect,40);
+  assert.deepEqual(seen,[[source,40]]);
+  assert.deepEqual([points[0],points[477]],[{x:367,y:650},{x:733,y:0}]);
+  assert.equal(faceInFrame(detector([]),source,rect,41),null);
+  assert.equal(faceInFrame(detector([face.slice(0,468)]),source,rect,42),null);
 });
 
 test('Radar passes the video to COCO and maps only people into the letterboxed frame', async()=>{

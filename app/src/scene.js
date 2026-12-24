@@ -8,9 +8,11 @@ const paths = [
   [168, 98, 4.65, 6.65, 7.2, .1, .38],
   [371, 292, 6.45, 13.5, 10.4, 1.3, .41],
   [455, 636, 5, 8.2, 7.1, -.08, .39],
-  [747, 827, 6.9, 13.8, 10.2, .06, .42],
+  [747, 827, 6.9, 15.5, 10.2, .06, .42],
   [942, 997, 4.55, 6.6, 8.2, .97, .38],
 ];
+
+const backdrops = [];
 
 export class DemoScene {
   constructor(seed, sceneIndex = 0) {
@@ -49,8 +51,8 @@ export class DemoScene {
   }
 
   draw(c) {
-    this.backdrop ??= paintBackdrop(this.scene);
-    c.drawImage(this.backdrop, 0, 0, W, H);
+    backdrops[this.scene] ??= paintBackdrop(this.scene);
+    c.drawImage(backdrops[this.scene], 0, 0, W, H);
     if (this.scene === 0) {
       for (let i = 1; i <= 23; i++) {
         const x = 174 + (i * 121.7 + 16 * this.t) % 714;
@@ -73,8 +75,7 @@ function rect(c, color, ...bounds) {
   c.fillRect(...bounds);
 }
 
-function path(c, color, d, thickness = 0) {
-  const p = new Path2D(d);
+function path(c, color, d, thickness = 0, p = new Path2D(d)) {
   if (thickness) {
     c.lineWidth = thickness;
     c.strokeStyle = color;
@@ -292,7 +293,19 @@ function paintBackdrop(scene) {
     strings(c);
   } else if (scene === 1) valet(c);
   else club(c, r);
-  return cv;
+  // Painted at 2x for clean edges, kept at 1x so each frame is a plain copy.
+  const small = document.createElement('canvas');
+  small.width = W; small.height = H;
+  const s = small.getContext('2d');
+  s.imageSmoothingQuality = 'high';
+  s.drawImage(cv, 0, 0, W, H);
+  return small;
+}
+
+const shapes = new Map();
+function shape(c, color, d, thickness) {
+  if (!shapes.has(d)) shapes.set(d, new Path2D(d));
+  path(c, color, d, thickness, shapes.get(d));
 }
 
 function drawGuest(c, w, t) {
@@ -313,56 +326,56 @@ function drawGuest(c, w, t) {
     c.translate(k * 10, 143);
     c.rotate(k * (.095 + swing * .105));
     if (suit) {
-      path(c, dark, 'M-16 -14L15 -14 10 69 8 137H-10L-14 77Z');
-      path(c, '#28203e', 'M-12 -6L2 57 -6 78 -7 114 -12 77Z');
-      path(c, dark, 'M-9 130L7 131Q12 138 21 139Q27 140 26 146H-10Z');
+      shape(c, dark, 'M-16 -14L15 -14 10 69 8 137H-10L-14 77Z');
+      shape(c, '#28203e', 'M-12 -6L2 57 -6 78 -7 114 -12 77Z');
+      shape(c, dark, 'M-9 130L7 131Q12 138 21 139Q27 140 26 146H-10Z');
     } else {
-      path(c, body, 'M-15 -12H16Q17 17 10 53Q9 60 11 69Q10 85 4 114L4 132L-4 133Q-5 119 -9 104Q-16 82 -10 61Q-20 4 -15 -12');
-      path(c, dark, 'M-5 126L4 126Q10 138 17 140L20 146H7L-4 134L-5 146H-7Z');
-      path(c, '#4a2549', 'M-13 14L-8 64Q-11 78 -5 111Q-16 83 -10 61Z');
+      shape(c, body, 'M-15 -12H16Q17 17 10 53Q9 60 11 69Q10 85 4 114L4 132L-4 133Q-5 119 -9 104Q-16 82 -10 61Q-20 4 -15 -12');
+      shape(c, dark, 'M-5 126L4 126Q10 138 17 140L20 146H7L-4 134L-5 146H-7Z');
+      shape(c, '#4a2549', 'M-13 14L-8 64Q-11 78 -5 111Q-16 83 -10 61Z');
     }
-    path(c, k < 0 ? '#d06c9f' : '#7694bb', suit ? 'M-15 7L-14 72 -10 129' : 'M-15 10Q-14 32 -10 61Q-15 82 -7 110', .95);
+    shape(c, k < 0 ? '#d06c9f' : '#7694bb', suit ? 'M-15 7L-14 72 -10 129' : 'M-15 10Q-14 32 -10 61Q-15 82 -7 110', .95);
     c.restore();
   }
   c.translate(0, 1.7 * Math.cos(t * 3 + w.style));
   c.transform(1, 0, .015 * Math.sin(t * 1.7 + w.style), 1, -1, 0);
   if (suit) {
-    path(c, dark, 'M-9 38L-36 49Q-43 61 -43 113L-30 141 -26 158H26L25 114L34 138 48 117 39 54 14 37Z');
-    path(c, '#201b36', 'M-9 38L-35 51L-31 85 -23 106 -28 154H3L11 97 10 51Z');
-    path(c, '#4d3457', 'M-8 40L9 94 15 43Z');
-    path(c, '#0f1020', 'M-9 39L-23 58 -16 58 -21 62 9 101Z');
-    path(c, pink, 'M-41 89Q-39 55 -35 50L-10 39', 1.6);
-    path(c, blue, 'M13 38L38 53 46 108', 1.4);
+    shape(c, dark, 'M-9 38L-36 49Q-43 61 -43 113L-30 141 -26 158H26L25 114L34 138 48 117 39 54 14 37Z');
+    shape(c, '#201b36', 'M-9 38L-35 51L-31 85 -23 106 -28 154H3L11 97 10 51Z');
+    shape(c, '#4d3457', 'M-8 40L9 94 15 43Z');
+    shape(c, '#0f1020', 'M-9 39L-23 58 -16 58 -21 62 9 101Z');
+    shape(c, pink, 'M-41 89Q-39 55 -35 50L-10 39', 1.6);
+    shape(c, blue, 'M13 38L38 53 46 108', 1.4);
   } else {
-    path(c, body, 'M-8 37L-28 46Q-34 49 -35 60L-47 103 -31 148 -25 145 -34 102 -23 69H21L30 100 21 123 28 129 43 103 35 62Q34 46 21 43L8 36Z');
-    path(c, pink, 'M-46 104L-34 56Q-32 46 -24 45L-8 37', 1.4);
-    path(c, blue, 'M17 43Q30 44 33 58L41 99', 1.25);
-    path(c, dark, 'M-23 62Q-1 72 21 58L26 76Q26 82 19 90L16 100Q37 137 32 174Q-1 184 -37 173Q-34 127 -19 102Z');
-    path(c, '#291736', 'M-21 62L-15 102Q-29 133 -28 173L-17 176Q-19 140 -4 107Z');
-    path(c, '#b35c92', 'M-20 102Q-34 133 -36 172', 1.3);
-    path(c, '#7590c4', 'M17 102Q34 136 31 170', 1.25);
-    path(c, '#e6a876', 'M-20 101Q0 105 17 101', 1.15);
-    path(c, dark, 'M-22 67L-25 46M20 66L22 44', 3);
+    shape(c, body, 'M-8 37L-28 46Q-34 49 -35 60L-47 103 -31 148 -25 145 -34 102 -23 69H21L30 100 21 123 28 129 43 103 35 62Q34 46 21 43L8 36Z');
+    shape(c, pink, 'M-46 104L-34 56Q-32 46 -24 45L-8 37', 1.4);
+    shape(c, blue, 'M17 43Q30 44 33 58L41 99', 1.25);
+    shape(c, dark, 'M-23 62Q-1 72 21 58L26 76Q26 82 19 90L16 100Q37 137 32 174Q-1 184 -37 173Q-34 127 -19 102Z');
+    shape(c, '#291736', 'M-21 62L-15 102Q-29 133 -28 173L-17 176Q-19 140 -4 107Z');
+    shape(c, '#b35c92', 'M-20 102Q-34 133 -36 172', 1.3);
+    shape(c, '#7590c4', 'M17 102Q34 136 31 170', 1.25);
+    shape(c, '#e6a876', 'M-20 101Q0 105 17 101', 1.15);
+    shape(c, dark, 'M-22 67L-25 46M20 66L22 44', 3);
   }
-  path(c, body, 'M-10 27L-12 42 11 53 10 37 16 36Q19 36 19 30L22 29 19 22Q18 5 6 5Q-22 3 -16 22Z');
-  path(c, '#ffc29a', 'M17 14L19 23 22 29 19 30Q19 36 16 36H11', 1.1);
+  shape(c, body, 'M-10 27L-12 42 11 53 10 37 16 36Q19 36 19 30L22 29 19 22Q18 5 6 5Q-22 3 -16 22Z');
+  shape(c, '#ffc29a', 'M17 14L19 23 22 29 19 30Q19 36 16 36H11', 1.1);
   if (suit) {
-    path(c, dark, 'M-12 35Q-22 19 -17 10L-20 8Q-14 0 -1 3Q13 -3 22 10L20 16Q11 13 3 18V25L-4 22 -6 33Z');
+    shape(c, dark, 'M-12 35Q-22 19 -17 10L-20 8Q-14 0 -1 3Q13 -3 22 10L20 16Q11 13 3 18V25L-4 22 -6 33Z');
   } else {
-    path(c, dark, 'M-6 48Q-5 14 17 12Q14 1 2 2Q-19 -1 -21 23Q-20 41 -31 56Q-33 76 -21 88Q-22 80 -20 77Q-15 90 -4 93Q-13 81 -6 65Q-3 55 -6 48Z');
-    path(c, '#592648', 'M-10 8Q-18 19 -14 34Q-9 44 -20 64Q-13 45 -19 33Q-21 19 -10 8Z');
+    shape(c, dark, 'M-6 48Q-5 14 17 12Q14 1 2 2Q-19 -1 -21 23Q-20 41 -31 56Q-33 76 -21 88Q-22 80 -20 77Q-15 90 -4 93Q-13 81 -6 65Q-3 55 -6 48Z');
+    shape(c, '#592648', 'M-10 8Q-18 19 -14 34Q-9 44 -20 64Q-13 45 -19 33Q-21 19 -10 8Z');
     oval(c, '#ffcc84', 4, 31, 1.8, 2.7);
     if (w.style === 2) {
       oval(c, dark, -15, 9, 11, 9);
-      path(c, '#26162c', 'M-19 8Q-43 21 -27 41Q-16 61 -36 78Q-24 74 -21 64Q-9 46 -20 31Q-26 16 -15 12Z');
+      shape(c, '#26162c', 'M-19 8Q-43 21 -27 41Q-16 61 -36 78Q-24 74 -21 64Q-9 46 -20 31Q-26 16 -15 12Z');
     }
     if (w.style === 3) {
-      path(c, '#361a40', 'M-21 90Q-27 138 -43 195Q-6 208 45 194Q24 135 20 90Z');
-      path(c, '#9c5a94', 'M-21 90Q-27 138 -43 195M20 90Q22 120 45 194', 1.8);
-      path(c, '#180e28', 'M4 1Q-36 -1 -29 47Q-20 43 -9 54L1 38Z');
+      shape(c, '#361a40', 'M-21 90Q-27 138 -43 195Q-6 208 45 194Q24 135 20 90Z');
+      shape(c, '#9c5a94', 'M-21 90Q-27 138 -43 195M20 90Q22 120 45 194', 1.8);
+      shape(c, '#180e28', 'M4 1Q-36 -1 -29 47Q-20 43 -9 54L1 38Z');
     }
   }
-  path(c, '#ee79a1', 'M-18 18Q-16 0 4 3', 1.35);
+  shape(c, '#ee79a1', 'M-18 18Q-16 0 4 3', 1.35);
   c.restore();
 }
 

@@ -12,6 +12,13 @@ export async function loadMesh(isCurrent) {
   return {detector, edges: FaceLandmarker.FACE_LANDMARKS_TESSELATION};
 }
 
+// Give the model the bare picture. Side bars shrink the face until it cannot be found.
+// rect is where that picture sits on the stage, so the points come back in stage pixels.
+export function faceInFrame(detector, source, {x,y,w,h}, timestamp) {
+  const face = detector.detectForVideo(source,timestamp).faceLandmarks[0];
+  return face?.length >= 478 ? face.map(p => ({x:x+p.x*w,y:y+p.y*h})) : null;
+}
+
 // MediaPipe requires increasing milliseconds, independent of playback and seeks.
 export function meshTimestamp(last, now) {
   return Math.max(last + 1, Math.floor(now));
@@ -19,7 +26,7 @@ export function meshTimestamp(last, now) {
 
 // A seek or lost face breaks the transition between samples, not the clip.
 export function releaseMetrics(previous) {
-  return {...previous, blink:undefined, open:undefined};
+  return {...previous, blink:undefined, open:undefined, segment:(previous?.segment ?? 0)+1};
 }
 
 // Pixel coordinates, so aspect ratios survive non-square video and letterboxing.
@@ -39,7 +46,7 @@ export function faceMetrics(points, previous = {}) {
   const dx = right.x-left.x, dy = right.y-left.y;
   const offset = ((nose.x-left.x)*dx+(nose.y-left.y)*dy)/Math.max(1,dx*dx+dy*dy);
   const yaw = Math.max(-1,Math.min(1,2*offset-1));
-  return {blink, open, opening, yaw, eyeReference, lipReference,
+  return {blink, open, opening, yaw, segment:previous.segment ?? 0, eyeReference, lipReference,
     blinks:(previous.blinks ?? 0)+Number(blink && previous.blink === false),
     moves:(previous.moves ?? 0)+Number(open && previous.open === false)};
 }

@@ -1,12 +1,14 @@
 {
   "name": "gold-digger-detector-parody",
   "version": "1.0.0",
-  "description": "A Silicon Valley dating parody with a motion-rule radar and a text-only joke meter for fictional bios.",
+  "description": "A parody AI detector. It scores startup dating jokes from typed text and movement, and can't detect gold diggers.",
   "type": "module",
   "private": true,
   "license": "MIT",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test"
+    "test": "node --test",
+    "verify": "node scripts/verify-live.cjs demo",
+    "capture-demo": "node scripts/capture-demo.cjs"
   }
 }

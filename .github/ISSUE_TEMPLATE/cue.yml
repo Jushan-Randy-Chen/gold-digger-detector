@@ -1,0 +1,37 @@
+name: Suggest a cue
+description: Pitch a phrase for the joke meter.
+title: "Cue: "
+labels: [cue]
+body:
+  - type: input
+    id: phrase
+    attributes:
+      label: Phrase
+      description: What someone would type in a bio or caption.
+      placeholder: vesting cliff
+    validations:
+      required: true
+  - type: input
+    id: points
+    attributes:
+      label: Points
+      description: Positive is champagne, negative is splitting the check. Most cues sit between -10 and +12.
+      placeholder: "+8"
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Use it in a fictional bio
+      placeholder: Our first date has a vesting cliff.
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: House rules
+      options:
+        - label: It scores words, never looks, gender, age, ethnicity or identity.
+          required: true
+        - label: It does not name or quote a real person.
+          required: true

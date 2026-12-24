@@ -5,38 +5,30 @@
 // value(m, ctx) returns a number: above 0 is side A, below 0 is side B.
 // `margin` is how far past zero a target must go before it may switch sides.
 
-const n1 = (v) => Math.abs(v).toFixed(1);
-
 export const RULES = [
   {
     id: 'approach', a: 'Moving toward you', b: 'Moving away', margin: 0.2,
     value: (m) => -m.vz,
-    proof: (m) => `${m.vz < 0 ? 'closing' : 'leaving'} ${n1(m.vz)} m/s`,
   },
   {
     id: 'fast', a: 'Faster than the crowd', b: 'Slower than the crowd', margin: 0.15,
     value: (m, c) => m.speed - c.medianSpeed,
-    proof: (m) => `${n1(m.speed)} m/s`,
   },
   {
     id: 'right', a: 'Drifting right', b: 'Drifting left', margin: 0.1,
     value: (m) => m.vx,
-    proof: (m) => `${m.vx > 0 ? 'right' : 'left'} ${n1(m.vx)} m/s`,
   },
   {
     id: 'near', a: 'Nearest half', b: 'Farthest half', margin: 1,
     value: (m, c) => c.medianZ - m.z,
-    proof: (m) => `${m.z.toFixed(0)} m away`,
   },
   {
     id: 'stopped', a: 'Stopped in the last 6 s', b: 'Never stopped', margin: 0,
     value: (m) => (m.sinceStop < 6 ? 1 : -1),
-    proof: (m) => (m.sinceStop < 6 ? `stopped ${m.sinceStop.toFixed(0)} s ago` : 'no stops'),
   },
   {
     id: 'alone', a: 'Nobody within 2 m', b: 'Next to someone', margin: 0.25,
     value: (m) => m.nearest - 2,
-    proof: (m) => (m.nearest > 50 ? 'alone' : `gap ${n1(m.nearest)} m`),
   },
 ];
 
@@ -63,7 +55,7 @@ export function evaluate(rule, motions) {
     medianSpeed: median(motions.map((m) => m.speed)),
     medianZ: median(motions.map((m) => m.z)),
   };
-  return new Map(motions.map((m) => [m.id, { value: rule.value(m, ctx), proof: rule.proof(m) }]));
+  return new Map(motions.map((m) => [m.id, rule.value(m, ctx)]));
 }
 
 /** Holds a side for each target; a switch must persist so colors do not flicker. */
@@ -71,27 +63,52 @@ export class Sides {
   constructor(rule) { this.rule = rule; this.map = new Map(); }
 
   update(motions, now) {
-    for (const [id, { value, proof }] of evaluate(this.rule, motions)) {
+    for (const [id, value] of evaluate(this.rule, motions)) {
       const want = value > 0 ? 'A' : 'B', s = this.map.get(id);
-      if (!s) { this.map.set(id, { side: want, since: null, proof, at: now }); continue; }
-      s.proof = proof;
+      if (!s) { this.map.set(id, { side: want, since: null }); continue; }
       if (want === s.side || Math.abs(value) < this.rule.margin) s.since = null;
       else if (s.since === null) s.since = now;
-      else if (now - s.since > 0.5) { s.side = want; s.since = null; s.at = now; }
+      else if (now - s.since > 0.5) { s.side = want; s.since = null; }
     }
   }
 
   get(id) { return this.map.get(id); }
 }
 
-/** Four choices including the answer, shuffled. */
-export function pickChoices(answer, rng, count = 4) {
-  const rest = RULES.filter((r) => r !== answer);
-  const out = [answer];
-  while (out.length < count) out.push(rest.splice(Math.floor(rng() * rest.length), 1)[0]);
-  for (let i = out.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [out[i], out[j]] = [out[j], out[i]];
+// Radar tags, first match wins. They describe the walk, never the walker.
+// `on` puts a tag up; the looser `keep` lets it stay.
+export const TAGS = [
+  { text: 'Merger talks', on: (m) => m.nearest < 1.3, keep: (m) => m.nearest < 1.7 },
+  { text: 'Vesting', on: (m) => m.speed < 0.22, keep: (m) => m.speed < 0.35 },
+  { text: 'Late to the pitch', on: (m) => m.speed > 1.25, keep: (m) => m.speed > 1.05 },
+  { text: 'Cleared the cliff', on: (m) => m.sinceStop < 0.8, keep: (m) => m.sinceStop < 1.6 },
+  { text: 'Exit strategy', on: (m) => m.vz > 0.4, keep: (m) => m.vz > 0.25 },
+  { text: 'Closing the round', on: (m) => m.vz < -0.4, keep: (m) => m.vz < -0.25 },
+  { text: 'Pivoting', on: (m) => Math.abs(m.vx) > 0.4, keep: (m) => Math.abs(m.vx) > 0.25 },
+  { text: 'Solo founder', on: (m) => m.nearest > 4, keep: (m) => m.nearest > 3.3 },
+  { text: 'Burning runway', on: () => true, keep: () => true },
+];
+
+export function motionTag(motion, current) {
+  return TAGS.find((t) => (t.text === current ? t.keep : t.on)(motion)).text;
+}
+
+/** Holds a tag for each target; a new one must be wanted for `hold` seconds. */
+export class Tags {
+  constructor(hold = 0.6) { this.hold = hold; this.map = new Map(); }
+
+  /** `present`: ids still tracked. They keep their tag while their motion is being measured. */
+  update(motions, now, present = []) {
+    const ids = new Set([...present, ...motions.map((m) => m.id)]);
+    for (const id of this.map.keys()) if (!ids.has(id)) this.map.delete(id);
+    for (const m of motions) {
+      const t = this.map.get(m.id), want = motionTag(m, t?.text);
+      if (!t) this.map.set(m.id, { text: want, next: null, since: 0 });
+      else if (want === t.text) t.next = null;
+      else if (want !== t.next) { t.next = want; t.since = now; }
+      else if (now - t.since >= this.hold) { t.text = want; t.next = null; }
+    }
   }
-  return out;
+
+  get(id) { return this.map.get(id)?.text; }
 }

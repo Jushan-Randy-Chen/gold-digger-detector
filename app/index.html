@@ -4,8 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gold Digger Detector · Parody</title>
+<meta name="description" content="A parody of the AI detectors on X. It turns typed bios, blinks and walking into startup jokes, and it cannot detect gold diggers. Runs on your device.">
+<meta name="theme-color" content="#673cdb">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gold Digger Detector">
+<meta property="og:title" content="Gold Digger Detector (parody)">
+<meta property="og:description" content="Another AI detector. This one admits it can’t detect gold diggers.">
+<meta property="og:url" content="https://jushan-randy-chen.github.io/gold-digger-detector/">
+<meta property="og:image" content="https://jushan-randy-chen.github.io/gold-digger-detector/docs/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Gold Digger Detector, a parody AI detector">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Gold Digger Detector (parody)">
+<meta name="twitter:description" content="Another AI detector. This one admits it can’t detect gold diggers.">
+<meta name="twitter:image" content="https://jushan-randy-chen.github.io/gold-digger-detector/docs/og.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path fill='%236740dc' d='M2 12l7-8h14l7 8-14 17z'/></svg>">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="share.css">
 </head>
 <body>
 <header><div class="bar">
@@ -20,7 +36,7 @@
 </nav>
 <section id="scan">
   <div class="viewer">
-    <canvas id="stage" width="1650" height="929" aria-label="People tracked with corner brackets"></canvas>
+    <canvas id="stage" width="1650" height="929" aria-label="People tracked with corner brackets and joke tags about how they move"></canvas>
     <span class="source" id="name"></span>
     <button id="controls" aria-label="Radar settings" title="Radar settings"><svg viewBox="0 0 24 24"><path d="M3 7H8M12 7H21M3 17H13M17 17H21"/><circle cx="10" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></svg></button>
     <div class="playback">
@@ -34,7 +50,9 @@
 </section>
 <section id="selfie" hidden></section>
 <section id="talk" hidden></section>
-<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Processed on your device</footer>
+<footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></svg>Processed on your device
+  <p>A joke about AI detectors. It can’t detect gold diggers.</p>
+  <a href="https://github.com/Jushan-Randy-Chen/gold-digger-detector">GitHub</a></footer>
 </main>
 <dialog id="drawer">
   <form method="dialog"><h2>Radar settings</h2><button aria-label="Close settings">×</button></form>
@@ -44,6 +62,7 @@
   <label class="check"><input id="drag" type="checkbox"> Compare two groups</label>
   <label for="rule">Group by</label> <select id="rule"></select>
   <p id="hint"></p>
+  <p>Tags read speed, direction, stops and spacing. Nothing else.</p>
 </dialog>
 <div id="message" role="status" hidden></div>
 <input id="file" type="file" accept="video/*" hidden>

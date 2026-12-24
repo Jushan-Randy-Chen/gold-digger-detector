@@ -1,96 +1,163 @@
-# Gold Digger Detector
+# Gold Digger Detector: app notes
 
-**PARODY / SIMULATED** · A joke meter for Silicon Valley dating tropes. Tech bros get equity-split punchlines, vesting cliffs and prenup jokes. Talk Scan turns visible movement and optional fictional captions into deliberately silly bonuses. The app cannot detect fraud, judge character or tell why someone wants a second date.
+**PARODY / SIMULATED**. This is the long version. For the short one, see the [main README](../README.md).
 
 ## Run locally
 
-From this directory, run `npm start` or use Python directly.
+From this directory, run `npm start`, or use Python directly.
 
 ```sh
 python3 -m http.server 8000
 ```
 
-Open [localhost:8000](http://localhost:8000). The demo scenes, illustrated profiles, local photo picker, text scoring and simulated HUD work offline. No package install, build, account or API key is needed.
+Open [localhost:8000](http://localhost:8000). The app needs a web server because it uses JavaScript modules. There is no package install, build, account or API key.
 
-## Play
+It needs a current browser. The phrase matching uses lookbehind patterns, so Safari has to be 16.4 or later. See [Limits](#limits) for what has been tried where.
 
-- **Radar Scan** — choose **Open Video** or **Use Webcam** on the stage or in Controls. COCO-SSD starts automatically. Wait for LIVE and a numbered bracket. The rooftop, valet and bottle service scenes are labeled **OFFLINE DEMO SCENE**. Click the scene name to cycle them. In Position mode, drag the divider or use the arrow keys. Press **1** or **2** to guess, **Reveal Rule** to see the answer, or **N** for a different rule.
-- **Talk Scan** — choose **Open Interview Video** for a looping local file or **Use Webcam** for a muted feed. Center one well-lit face. MediaPipe starts automatically. Look for **478 PTS / LIVE MESH**, eye zooms and a lip outline. The first two seconds of lock animate the reticles. Switch modes to release the source.
-- **Offline** — if model downloads fail, the video continues. Use **Retry Tracking** in Radar or **Retry Live Mesh** in Talk. **SIMULATED MESH (OFFLINE FALLBACK)** shows only a framing guide. Without a face, Talk clears the traces and movement bonuses. A typed joke still works.
-- **Selfie & Bio** starts with a fictional profile. Try Series A Chloe (88), Bootstrapped Dana (22) and Side Project Maya (52). Replace “vesting cliff” with “split equity fairly” to drop the raw total by 16 points. Try the same text with a different picture to see the score stay put.
-- **REC** captures the composed display in the browser. Keep the tab visible while it records. REC restarts the opening animation and saves after 20 seconds. Press it again to save early. Switching modes or radar sources also ends the clip. The silent 1600 × 900 export needs canvas capture and a compatible MediaRecorder encoder. WebM is preferred, with MP4 available in some browsers. A recording includes any visible image and caption text, so check the file before sharing.
+## Modes
 
-## What drives the display
+`#talk`, `#radar` and `#bio=…` at the end of the address open a mode directly.
 
-Radar uses the original tracker to associate boxes over time. The demo supplies synthetic detections. For other footage, the optional detector runs locally. [The motion rules](src/rules.js) receive positions, velocities, speeds, stop history and distances between tracks. The screen divider uses horizontal position. L/R mark the two zones. Other rules use A/B. The chart shows group counts over the last 12 seconds, and the radar shows two seconds of screen movement. The footer counts tracked targets and describes the motion rule. Distance estimates depend on apparent box size, so camera motion, occlusion and cropping can confuse the tracker.
+### Talk
 
-[The bio scorer](src/bio-parody.js) takes one input, the typed text. Start at **50 = Dutch-Treat Neutral**, add each occurrence's weight, then clamp the final score to 0–100. Below 50 reads **Splits the Check** and above 50 reads **Champagne-Funded**.
+With no video open, Talk plays a 20-second scripted demo. An illustrated portrait delivers five fictional lines, and each line's points come from the same scorer as Selfie & Bio. The chart in the corner shows up to 20 seconds of score. The small button pauses it. If your system asks for reduced motion, the demo waits on a still frame until you press **Play demo**.
 
-| Cue | Points |
+**Open video** loads a local file and loops it. **Use webcam** uses the camera, muted. MediaPipe then looks for one face, in landscape or portrait video. Light it well and keep it reasonably large. Without a face there are no movement points, but a typed caption still scores. If the model can't load, the video keeps playing and **Retry tracking** appears.
+
+The caption box is under **Details**. Whatever you type becomes the subtitle.
+
+[The meter](src/talk-timing.js) starts at 50. In the last two seconds of video:
+
+| Signal | Points |
 | --- | ---: |
-| Series A fiancée (also fiancee) | +10 |
-| Unicorn wedding | +9 |
-| Vesting cliff, liquidity event | +8 each |
-| Founder wife | +7 |
-| Equity split, stock options, cap table | +6 each |
-| RSU or RSUs, board seat | +5 each |
-| Soft cliff | +4 |
-| Prenup | +3 |
-| Passenger princess | +12 |
-| Private jet | +10 |
-| Rolex, first class | +7 each |
-| Yacht, bottle service, spoiled | +6 each |
-| Treat me right, soft life, designer, sugar | +5 each |
-| Venmo, CashApp, espresso martini | +4 each |
-| Brunch | +3 |
-| Rooftop views | +2 |
-| 💎 🥂 🛥️ 💸 🛍️ ✈️ 🍾 👜 | +1 each |
-| Three or more hashtags on one line | +4 once per qualifying line |
-| Book club, hiking, library, splits Uber | −3 each |
-| Meal prep, thrift | −4 each |
-| Coffee walk, potluck | −5 each |
-| Dutch (including Dutch treat) | −6 |
-| Farmer’s market | −7 |
-| Split equity fairly | −8 |
-| Ramen profitable dating | −9 |
-| Split the bill | −10 |
+| Each blink | +6 |
+| Each mouth opening | +3 |
+| Turning the head | up to about +30, by how far it turns |
+| Typed caption | its bio score minus 50 |
 
-Matching ignores case and accepts compact hashtags like `#SoftLife`. The breakdown groups repeats. The top three lines are ranked by the absolute size of their net change before clamping. Ties keep the original order. Lines that net to zero drop out. The “science” tags are punchlines.
+Only movement pays. A head held at any angle earns nothing, and neither does losing the face and finding it somewhere else.
 
-### Talk Scan timing
+80 and up reads "Unicorn wedding", 51 to 79 "Prenup in beta", and 50 or less "Dutch by design". The scripted demo has no head-turn points and takes 8 points off for the slower closing line.
 
-[The joke meter](src/talk-timing.js) starts at 50. Each blink adds 6 and each mouth opening adds 3 over a rolling two-second window. A sideways nose offset relative to the cheeks adds up to 16 pivot points. The optional typed caption adds its bio score minus 50. The result stays between 0 and 100. “Our first date has a vesting cliff” adds 8. All weights and verdicts are fictional.
+### Radar
 
-The eight-second chart shows eye closure and mouth opening. These approximate measurements can miss fast movements, glasses, profiles or poorly lit faces. A head turn is an uncalibrated relative offset. Face loss or a file loop resets the counts. **SIMULATED SIGHTLINE** is a visual gag. The app never requests a microphone, transcribes speech, reads words from lips or detects lies.
+Radar opens on an animated rooftop, paused if your system asks for reduced motion. The settings button has two more scenes, bracket colors, and **Compare two groups**, which splits people by screen position or a motion rule. In position mode, drag the divider or use the arrow keys.
 
-## Record a real-footage clip
+With your own video or webcam, COCO-SSD finds people and [the tracker](src/tracker.js) follows them between frames. The headline is a steadied count, so it can trail the picture by a second or two. Its second line is a joke for the drawn guests only. Real people get "Quiet right now", "Light foot traffic" or "Heavy foot traffic". Tags appear on both and come from [the motion rules](src/rules.js). The first match wins:
 
-Use your own interview with permission. No third-party interviews are included. In Talk Scan, wait for face lock and type “Is the prenup on the cap table?” Press **REC** while the speaker is in view. The zoom and counters restart over the current playback position. Moving the mouth or turning the head changes the joke cues. The export includes up to 58 characters of typed copy. Keep **PARODY / SIMULATED** and **SIMULATED SIGHTLINE** in frame.
+| Tag | Appears when |
+| --- | --- |
+| Merger talks | someone else is within 1.3 m |
+| Vesting | nearly standing still |
+| Late to the pitch | faster than 1.25 m/s |
+| Cleared the cliff | just started moving again after a stop |
+| Exit strategy | moving away from the camera |
+| Closing the round | moving toward the camera |
+| Pivoting | moving sideways |
+| Solo founder | nobody within 4 m |
+| Burning runway | none of the above |
 
-For a Radar clip, load a street video, wait for numbered tracks and press **REC**. Follow one ID across the divider. The rule reveals at 15 seconds. Both modes use the current feed. Leave the tab visible until the automatic stop at 20 seconds, or press Stop to save early.
+A tag must hold for 0.6 seconds before it changes. Tags that would overlap are left out. On portrait video they sit in the side bars with a line to each person, four at most.
 
-## Privacy and limits
+### Selfie & Bio
 
-This is 100% parody. The app cannot predict character, intentions or identity. It makes no attractiveness, age, gender or ethnicity predictions. There is no social-media lookup or scraping. Photos, video frames and text stay in the browser. The eye zoom, sightline, blink and saccade graphics are visual jokes. Only Talk Scan uses movement for joke points. Selfie & Bio scores text alone.
+Type a bio, press **Surprise me**, or pick a profile under **Details**. The profiles score 88 (Series A Chloe), 22 (Bootstrapped Dana) and 52 (Side Project Maya). **Open photo** or **Use webcam** changes the picture and nothing else. MediaPipe looks for a face in your photo and draws a mesh on it. If it finds none, you get the photo without a mesh. Swap the picture under the same text and the score stays put.
 
-Only opt-in features need remote assets. In Radar Scan, opening a video or starting the camera loads TensorFlow.js and COCO-SSD from public hosts. Starting Talk Scan video or enabling the Selfie mesh loads MediaPipe Face Landmarker, its runtime and model. These downloads need connectivity and expose ordinary request metadata to the hosts. Camera access needs browser permission and a secure context such as localhost or HTTPS. Use your own material with consent.
+## Bio scoring
 
-## Verify
+[The scorer](src/bio-parody.js) takes one input, the typed text. It starts at 50, adds the points for every match, then keeps the result between 0 and 100.
+
+| Points | Cues |
+| ---: | --- |
+| +12 | passenger prince or princess |
+| +10 | Series A fiancé or fiancée, private jet |
+| +9 | unicorn wedding |
+| +8 | vesting cliff, liquidity event, GPU rich |
+| +7 | founder wife, husband or spouse, Rolex, first class, exit strategy, acquihire |
+| +6 | equity split, stock options, cap table, yacht, bottle service, spoiled, term sheet, angel investor |
+| +5 | RSU or RSUs, board seat, treat me right, soft life, designer goods, sugar, tasting menu, bridge round |
+| +4 | soft cliff, Venmo, Cash App, espresso martini, founder mode |
+| +4 | three or more hashtags on one line, once per line |
+| +3 | prenup, brunch |
+| +2 | rooftop views |
+| +1 | each 💎 🥂 🛥️ 💸 🛍️ ✈️ 🍾 👜 |
+| −3 | splits Uber, book club, hiking, library |
+| −4 | meal prep, thrift, touch grass, shared spreadsheet, leftovers |
+| −5 | coffee walk, potluck, open source, public transit |
+| −6 | Dutch treat or going Dutch, GPU poor |
+| −7 | farmer’s market, free tier |
+| −8 | split equity fairly, go halves |
+| −9 | ramen profitable dating |
+| −10 | split the bill |
+
+How matching works:
+
+- Case, accents typed in different ways, and spaces, hyphens or underscores between words don't matter. `equity-split`, `#SoftLife` and `soft life` all count.
+- Plurals and common forms count, such as "yachts", "splitting the bill" and "went Dutch".
+- A phrase has to stand on its own. "Pursuit" is not an RSU. Hashtags get some slack, so `#yachtlife` counts.
+- Designer needs an object, such as a designer bag. A UX designer scores nothing.
+- Gendered pairs share one cue and the same points. Nationality never counts, so "I am Dutch" stays at 50.
+
+The app shows the three lines with the biggest net change. Lines that net to zero are left out.
+
+| Score | Verdict |
+| --- | --- |
+| 90–100 | Post-Money Soulmate |
+| 75–89 | Champagne-Funded |
+| 56–74 | Seed-Stage Soft Life |
+| 45–55 | Dutch-Treat Neutral |
+| 30–44 | Ramen Profitable |
+| 15–29 | Splits the Check |
+| 0–14 | Brought Exact Change |
+
+## Record and share
+
+**Record** captures a silent 1600 × 900 clip and stops at 20 seconds. A full clip ends with a 2.5-second result card. Press **Stop** to save early without the card. Recording the Talk demo starts the script from the top. The app asks for MP4 (H.264) first and falls back to WebM, which X won't accept until you convert it. Chromium saved MP4 and Firefox saved WebM in our tests, so record in Chrome if the clip is for X. Browsers without MediaRecorder say so when you press **Record**. Switching modes or hiding the tab ends the recording.
+
+**Share** makes a 1600 × 900 PNG to download or copy, a link, and a prefilled X post. X's post link can't carry an image, so download or copy it first. In Selfie & Bio the link holds up to 500 characters of the bio you typed, and anyone who has it can read them.
+
+Clips and cards include whatever picture and text are on the stage. Check the file before you post it, use your own footage, and get permission from anyone in it.
+
+## Limits
+
+- Nothing here detects gold diggers, lies, intentions, character or compatibility.
+- Live tracking has only been run in desktop Chromium. The demos also ran in Firefox and a Linux build of WebKit. Real phones and Safari itself are untested.
+- Small faces in wide shots are often not found.
+- Blinks and mouth openings can be missed with fast movement, glasses, side profiles or poor light. The head turn is a rough offset, not an angle.
+- Radar guesses distance from box height, assuming everyone is 1.7 m tall. Camera movement, cropping and people passing in front of each other confuse it.
+- In a dense crowd Radar counts far fewer people than you see. On a slow machine, detection runs only a few times a second, so live clips look choppy. Someone who leaves can keep a bracket for about a second, or longer on slow machines.
+- Recording needs canvas capture and MediaRecorder. The camera needs permission and a secure page (localhost or HTTPS).
+
+## Privacy
+
+Photos, frames and text stay in the browser. There is no backend, analytics, microphone access, transcription or profile lookup. The built-in demos make no requests to other sites.
+
+| When you | The browser downloads | From |
+| --- | --- | --- |
+| open a video or webcam in Radar | TensorFlow.js 4.22.0, its WASM backend, COCO-SSD 2.2.3 | `cdn.jsdelivr.net` |
+| | the COCO-SSD weights, about 18 MB | `storage.googleapis.com` |
+| open a video or webcam in Talk, or a photo or webcam in Selfie & Bio | MediaPipe Tasks Vision 0.10.14 | `cdn.jsdelivr.net` |
+| | the Face Landmarker model | `storage.googleapis.com` |
+
+Radar runs on WASM and falls back to WebGL, which can freeze the page for several seconds while it starts. The TensorFlow.js files are checked against fixed hashes. The model weights and MediaPipe are pinned to a version but not hash-checked.
+
+Those hosts see an ordinary web request, never your pictures. **Post on X** opens X with the post text and link filled in.
+
+## Check your changes
 
 ```sh
 node --test
-for file in src/*.js; do node --check "$file" || exit 1; done
+for f in src/*.js scripts/*.cjs; do node --check "$f" || exit 1; done
 ```
 
-The original suite checks geometry, tracking and the motion-only boundary. The parody tests cover scoring, signal attribution, line ranking, clamping, determinism and One Euro smoothing. Live tests cover blink and mouth transitions, head offset, rolling bonuses, caption deltas and Radar video coordinates. See [VERIFY.md](VERIFY.md) for the real-footage capture hook.
+[VERIFY.md](VERIFY.md) covers the browser checks and re-recording the demo GIF. [CONTRIBUTING.md](../CONTRIBUTING.md) covers new cues and rules.
 
 ## Credits and licenses
 
-- Built with Codex CLI (`gpt-6.3-astra`, medium effort).
+- Built with Codex CLI (`gpt-6.3-astra`, medium effort) and Claude Code.
 - [defimaren/hidden-rule](https://github.com/defimaren/hidden-rule) supplied the base app, tracker, rules, detector, geometry and recorder. Its [MIT license](LICENSE) is preserved.
-- [SuperHappycat/lookat-we](https://github.com/SuperHappycat/lookat-we) supplied the One Euro filter and reference patterns for browser landmarks and the eye HUD. Its MIT notice follows below. The filter is based on work by Casiez, Roussel and Vogel (2012).
-- Creative references include [blitzandres/lie-detector](https://github.com/blitzandres/lie-detector) for the detector presentation, [@0x_kern](https://x.com/0x_kern) for the lines that moved the meter, and [@ektelligence](https://x.com/ektelligence) for the simulated sightline gag.
-- The bundled Big Shoulders Display and Geist Mono fonts use the [SIL Open Font License](https://openfontlicense.org/).
+- [SuperHappycat/lookat-we](https://github.com/SuperHappycat/lookat-we) supplied reference patterns for browser landmarks. Earlier versions also used its One Euro filter, based on work by Casiez, Roussel and Vogel (2012), and its patterns for an eye HUD. Its MIT notice follows below.
+- Creative references include [blitzandres/lie-detector](https://github.com/blitzandres/lie-detector) for the detector presentation, [@0x_kern](https://x.com/0x_kern) for the lines that moved the meter, and [@ektelligence](https://x.com/ektelligence) for the simulated sightline gag in an earlier version.
 
 ### lookat-we license notice
 

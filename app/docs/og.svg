@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Gold Digger Detector. It can’t detect gold diggers. Parody / Simulated." font-family="Arial, Helvetica, sans-serif">
+<defs><radialGradient id="g" cx=".22" cy=".45" r=".85"><stop stop-color="#5a2fc4"/><stop offset=".5" stop-color="#2d1a68"/><stop offset="1" stop-color="#191526"/></radialGradient></defs>
+<rect width="1200" height="630" fill="url(#g)"/>
+<path d="M126.6 126.6H66.4V186.8M367.4 126.6H427.6V186.8M367.4 457.7H427.6V397.5M126.6 457.7H66.4V397.5" fill="none" stroke="#ffdc66" stroke-width="6.88" stroke-linecap="round" stroke-linejoin="round"/>
+<g transform="translate(75 118) scale(8.6)"><path fill="#7143ed" d="M2 15 10 5H30L38 15 20 36Z"/><path fill="#af92ff" d="M2 15 10 5 15 15 20 36Z"/><path fill="#4921ac" d="M38 15 20 36 26 15Z"/><path fill="#d5c4ff" d="M10 5H30L26 15 20 5 15 15Z"/><path fill="#925fff" d="M15 15 20 5 26 15Z"/><path fill="#ffc83d" transform="translate(9.5 3.8) scale(.7)" d="M36 0Q37 8 44 9Q37 10 36 18Q35 10 28 9Q35 8 36 0Z"/></g>
+<g><rect x="81.67" y="484" width="330.66" height="62.7" rx="31.35" fill="#ffdc66"/><text x="247" y="526.9" font-size="33" font-weight="700" fill="#211e30" text-anchor="middle">+8 vesting cliff</text></g>
+<text x="488" y="248" font-size="112" font-weight="800" fill="#fff" letter-spacing="-3.92">Gold Digger</text><text x="488" y="362" font-size="112" font-weight="800" fill="#fff" letter-spacing="-3.92">Detector</text>
+<text x="488" y="442.64" font-size="39" font-weight="400" fill="#ded3ff" >It can’t detect gold diggers.</text>
+<g><rect x="490" y="486" width="358.4" height="64" rx="32" fill="#f0ebff"/><text x="669.2" y="529.52" font-size="32" font-weight="700" fill="#5934b9" text-anchor="middle">Parody / Simulated</text></g>
+</svg>

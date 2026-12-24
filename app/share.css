@@ -1,0 +1,30 @@
+.share-dialog {width:min(600px,95%);max-height:calc(100dvh - 24px);overflow:auto}
+.share-dialog h2 {font-size:22px;letter-spacing:-.6px}
+.share-dialog img {display:block;width:100%;height:auto;margin:14px 0;border-radius:14px;background:#191526}
+.share-dialog p.share-text {color:var(--ink);font-weight:600;overflow-wrap:anywhere}
+.share-actions {display:flex;flex-wrap:wrap;gap:8px}
+.share-actions a,.share-actions button {
+  display:inline-flex;align-items:center;justify-content:center;flex:1 1 auto;min-height:46px;padding:0 16px;
+  background:white;border:1px solid #ddd9e5;border-radius:13px;color:inherit;font-size:15px;font-weight:600;text-decoration:none;
+}
+.share-actions a:hover,.share-actions button:hover {color:var(--purple);background:var(--soft)}
+.share-actions a.share-save {color:white;background:var(--purple);border-color:transparent}
+.share-actions a.share-save:hover {background:#5027be}
+.share-status {min-height:21px;margin:8px 0;font-size:14px;font-weight:600;color:#5934b9;overflow-wrap:anywhere}
+.share-dialog .share-note {font-size:14px;margin:0 0 8px}
+
+.sf-sub {display:block;color:var(--muted);font-size:14px}
+.sf-head {display:flex;align-items:center;flex-wrap:wrap;gap:0 8px}
+.sf-head .sf-surprise {margin-left:auto;min-height:38px;padding:0 14px;font-size:14px}
+.sf-lines {display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.sf-lines li {display:flex;gap:10px;align-items:baseline;overflow-wrap:anywhere}
+.sf-lines b {flex:0 0 46px;color:#5934b9;text-align:right;font-variant-numeric:tabular-nums}
+.sf-lines small {display:block;color:var(--muted);font-size:13px}
+@media(max-width:550px){
+  .sf-head span {order:1;width:100%}
+  .share-dialog {padding:18px}
+  .share-actions {display:grid;grid-template-columns:1fr 1fr}
+}
+@media(min-width:801px){
+  #selfie {max-width:clamp(700px,(100svh - 480px)*1.69,1060px)}
+}

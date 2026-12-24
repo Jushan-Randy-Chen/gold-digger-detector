@@ -1,37 +1,73 @@
-# Local verification
+# Browser checks
 
-The following clips stay in `../verify/` for local testing only. Neither clip ships with the app.
+`node --test` covers scoring, tracking and timing. These scripts cover what needs a browser. They start their own server.
 
-| Mode | Local file | Source | License |
-| --- | --- | --- | --- |
-| Talk Scan | `pexels_talking_8814086.mp4` (1920×1080, 14.12 s) | [Pexels 8814086](https://www.pexels.com/video/8814086/) | [Pexels License](https://www.pexels.com/license/), free to use |
-| Radar Scan | `pexels_street_32724916.mp4` (3840×2160, 14.40 s) | [Pexels 32724916](https://www.pexels.com/video/busy-city-street-with-pedestrians-walking-32724916/) | [Pexels License](https://www.pexels.com/license/), free to use |
+## Set up
 
-The old `interview_sample.mp4` was a pan and zoom over a still photo. It cannot verify speech movement or blinks. The street sample replaces a screen recording with baked-in overlays.
-
-## Checks
-
-From the app directory, run the tests and start the local server.
+Install `playwright-core` outside this repository, so the app stays free of dependencies.
 
 ```sh
-node --test
-for f in src/*.js; do node --check "$f"; done
-npm start
+mkdir -p ~/gdd-tools && npm install --prefix ~/gdd-tools playwright-core
+export PLAYWRIGHT_CORE=~/gdd-tools/node_modules/playwright-core
 ```
 
-With Chrome and Playwright Core installed, run these commands in another terminal. Live modes need network access to load their models. Frames stay in the browser.
+The scripts use installed Chrome. To use another Chromium, set `CHROME_PATH` to its executable. `CHROME_ARGS` adds browser flags, for example to turn on the GPU in headless mode. Files go to `../verify/`, which git ignores, or to `VERIFY_OUT`.
+
+## Demo check: no camera, network or video
 
 ```sh
-node scripts/verify-live.cjs fonts
-node scripts/verify-live.cjs talk
-node scripts/verify-live.cjs radar
+node scripts/verify-live.cjs demo
 ```
 
-- Inspect `../verify/mono.png` for SIMULATED and MIMI at 34 px. Each weight (500 then 700) has a DOM row and a canvas row. Check the center vertex of each M.
-- Talk must reach live MediaPipe tracking and both counters must advance before recording. Check that the mesh and lip outline follow the face on the letterboxed image. The script checks for decreasing totals through REC and a playback loop. Opening a new source starts fresh counts.
-- Radar must reach live COCO-SSD tracking with a positive pedestrian count. Check that only the app's own brackets and labels appear over the street.
-- Review `../verify/live_talk.png`, `../verify/live_radar.png` and their corresponding WebM exports for PARODY / SIMULATED labels. Scores are fictional.
+It fails on a page error or a request to another site. It checks that:
 
-## Verification limits for this update
+- Radar counts people, and the Talk demo plays by itself and records a clip
+- a known bio gets its score, and the share dialog builds a 1600 px wide image
+- the bio link restores the same text on a 390 px screen, where no mode overflows
+- the `#talk` link opens with the parody badge in view
 
-Local checks covered both clip headers with ffprobe, both replacement font weights with FreeType, and the Node tests and syntax checks. The sandbox blocked Chrome startup and access to model hosts. Browser rendering, real landmark values, tracking and REC exports remain unverified here. Earlier captures do not establish results for these clips.
+Then look at the `demo_*` files. The script can't tell whether a joke is legible or whether "Parody / Simulated" is visible in the clip.
+
+## Live check: your own footage
+
+These download the tracking models, so they need a connection. The frames stay in the browser.
+
+```sh
+node scripts/verify-live.cjs talk path/to/face.mp4
+node scripts/verify-live.cjs radar path/to/street.mp4
+node scripts/verify-live.cjs photo path/to/face.jpg
+```
+
+Talk waits for a tracked face, a blink and a mouth opening. Radar waits for at least one tracked person. Each then saves a screenshot and a 7-second clip. Photo waits for a face mesh and checks that the score didn't change. Check that the mesh and brackets sit on the right places.
+
+No footage ships with this repository. The last run used trimmed copies of these Wikimedia Commons clips. If you share anything made from them, follow their licenses.
+
+| Used for | Clip | License |
+| --- | --- | --- |
+| Talk and photo | [Sjoukje speaking West Frisian](https://commons.wikimedia.org/wiki/File:WIKITONGUES-_Sjoukje_speaking_West_Frisian.webm), Wikitongues, Guillem Belmar | CC BY-SA 4.0 |
+| Radar | [Calle Preciados, Madrid](https://commons.wikimedia.org/wiki/File:Calle_Preciados_Madrid.ogv), OsvaldoGago | CC BY-SA 3.0 |
+| Radar, portrait | [Pyrkon 2026, ambient flow of people](https://commons.wikimedia.org/wiki/File:Pyrkon_2026_-_ambient_flow_of_people_1.webm), Rose Abrams | CC BY 4.0 |
+
+## Record the demo GIF
+
+Needs `ffmpeg`. The optional argument writes somewhere other than `docs/demo.gif`.
+
+```sh
+node scripts/capture-demo.cjs /tmp/demo.gif
+```
+
+It films the built-in Talk, Radar and Selfie & Bio demos for about 12 seconds and fails if the GIF is over 5 MB.
+
+## Last run
+
+24 December 2026, headless Chromium on Linux (WSL, integrated GPU):
+
+- **Unit tests and syntax checks:** 109 of 109 tests passed, and every file parsed.
+- **Demo:** every check passed.
+- **Talk:** passed on a landscape and a portrait clip. The mesh sat on the face in both screenshots.
+- **Radar:** passed on a landscape and a portrait clip. Brackets sat on people in both screenshots, though not on everyone.
+- **Photo:** passed on a photo with the face off center.
+- **Full Talk recording:** a 19.9-second, 1600 × 900 H.264 MP4 with 584 frames. The first frame, the punchline and the end card were checked by eye.
+- **Demo GIF:** 720 px wide, 12.7 seconds, 4.1 MB. Its frames were checked by eye.
+
+Not checked in this run: Firefox, WebKit, a physical webcam. Never checked: real phones, Safari itself, uploading to X, the deployed site.

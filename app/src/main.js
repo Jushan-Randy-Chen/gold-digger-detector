@@ -1,12 +1,13 @@
 import { initTalk } from './talk.js';
-import { STAGE, VIEW } from './view.js';
-import { Tracker } from './tracker.js';
-import { RULES, Sides, toMotion } from './rules.js';
+import { STAGE, VIEW, fitRect, frameStep } from './view.js';
+import { Tracker, SteadyCount } from './tracker.js';
+import { RULES, Sides, Tags, toMotion } from './rules.js';
 import { DemoScene } from './scene.js';
-import { drawStage, resultBar, drawExport } from './hud.js';
+import { drawStage, resultBar, drawExport, drawEndCard, radarResult, radarShareText } from './hud.js';
 import { loadDetector, detect, videoRect } from './detector.js';
 import { Recorder } from './recorder.js';
 import { initSelfie } from './selfie.js';
+import { openShare } from './share.js';
 
 const $ = id => document.getElementById(id);
 const pad = n => String(n).padStart(2, '0');
@@ -20,13 +21,20 @@ const stage = $('stage');
 const title = document.querySelector('#scan strong'), verdict = document.querySelector('#scan b');
 const ctx = canvas => canvas.getContext('2d');
 const surface = size => Object.assign(document.createElement('canvas'), { width: size.w, height: size.h });
-const frame = surface(VIEW), output = surface(STAGE), video = $('video');
-const tracker = new Tracker(), recorder = new Recorder(output);
+const frame = surface(VIEW), output = surface(STAGE), clip = surface(STAGE), video = $('video');
+const tracker = new Tracker(), recorder = new Recorder(output,{
+  onsaved: type => { recordingUI(false); message(type === 'mp4' ? 'Clip saved as MP4, ready for X.' : 'Clip saved as WebM. X only takes MP4, so convert it first.'); },
+  onempty: () => message('That was too short to save.'),
+  onerror: () => { recordingUI(false); message('Recording failed. Press Record to try again.'); },
+});
 const drawer = $('drawer'), divider = $('divider'), viewer = stage.parentElement;
 const game = { divider: .5, colors: ['#ffdc66','#bca4ff'], now: 0 };
-let scene, index = 0, sides, sample = 0, paused = false, selfie, talk, activeMode;
-let token = 0, fileUrl, loading = false, messageTimer, started;
-const duration = 20;
+let scene, index = 0, sides, tags = new Tags(), count = new SteadyCount(), sample = 0, paused = false, selfie, talk, activeMode, section = 'scan', ending;
+let last = performance.now();
+let token = 0, fileUrl, loading = false, camera = false, messageTimer, started;
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const duration = 20, outro = 2.5;
+const slots = new Map(), clipSlots = new Map();
 
 function message(text, persistent = false) {
   clearTimeout(messageTimer);
@@ -51,37 +59,45 @@ function configureGroups() {
 
 function observe(found, time) {
   tracker.update(found,time);
-  sides?.update(toMotion(tracker.ready(time),time),time);
+  const motions = toMotion(tracker.ready(time),time);
+  sides?.update(motions,time);
+  tags.update(motions,time,tracker.tracks.map(t => t.id));
 }
 
 function render() {
   const g = game;
-  g.small = stage.clientWidth < 650;
+  const view = fitRect(stage.clientWidth,stage.clientHeight);
+  g.small = view.w < 650;
   g.targets = [];
   for (const track of tracker.tracks) {
-    if (!track.confirmed || g.now-track.seen > .45) continue;
+    if (!track.confirmed || !tracker.fresh(track,g.now)) continue;
     const box = tracker.predict(track,g.now);
     const motion = sides?.get(track.id);
     if (!g.position && !motion) continue;
     const side = Number(g.position ? box.x+box.w/2 >= g.divider*VIEW.w : motion.side === 'B');
-    g.targets.push({box,side:$('drag').checked ? side : 0});
+    g.targets.push({id:track.id,box,tag:tags.get(track.id),side:$('drag').checked ? side : 0});
   }
-  const n = g.targets.length;
-  const status = $('scan').dataset.tracking;
-  const heading = status === 'offline' ? 'Tracking unavailable' : status === 'waiting' ? 'Loading tracker…' :
-    n === 1 ? '1 person tracked' : n + ' people tracked';
-  const line = status === 'offline' ? 'Check your connection and retry.' : status === 'waiting' ? 'Your video stays on this device.' :
-    n === 0 ? 'Waiting for someone to enter' : n === 1 ? 'Solo date energy' : n === 2 ? 'Table for two' :
-    n < 5 ? 'Double date potential' : 'Champagne crowd';
+  const [heading,line] = radarResult(game.fault || $('scan').dataset.tracking,count.update(g.targets.length,g.now));
   if (title.textContent !== heading) title.textContent = heading;
   if (verdict.textContent !== line) verdict.textContent = line;
+  const px = VIEW.w/(view.w || VIEW.w); // view units per CSS pixel
+  const width = Math.min(1650,Math.round(view.w*devicePixelRatio));
+  if (width && stage.width !== width) {
+    stage.width = width;
+    stage.height = Math.round(width*VIEW.h/VIEW.w);
+  }
+  if (view.w) divider.style.left = (view.x+g.divider*view.w)/stage.clientWidth*100+'%';
+  g.tags = {size:(g.small ? 12 : 14)*px,top:(g.small ? 44 : 62)*px,bottom:VIEW.h-(g.small ? 44 : 60)*px,limit:g.small ? 4 : 8,area:videoArea(),slots};
   drawStage(ctx(stage),frame,g);
-  const time = scene ? g.now : video.currentTime;
-  $('clock').textContent = pad(Math.floor(time/60))+':'+pad(Math.floor(time)%60);
+  const time = scene ? g.now : video.currentTime, clock = pad(Math.floor(time/60))+':'+pad(Math.floor(time)%60);
+  if ($('clock').textContent !== clock) $('clock').textContent = clock;
 }
 
-function exportRadar() {
-  drawExport(ctx(output),stage,title.textContent,verdict.textContent);
+function videoArea() { return !scene && video.videoWidth ? videoRect(video) : null; }
+
+function exportRadar(c) {
+  drawStage(ctx(clip),frame,{...game,small:true,tags:{size:28,top:12,bottom:VIEW.h-12,limit:5,area:videoArea(),slots:clipSlots}});
+  drawExport(c,clip,title.textContent,verdict.textContent);
 }
 
 function tick(dt) {
@@ -122,17 +138,23 @@ function resetSource(name) {
   fileUrl = null;
   scene = null;
   tracker.reset();
+  tags = new Tags();
+  count = new SteadyCount();
   sample = game.now = 0;
   game.tracking = false;
+  game.fault = null;
   $('scan').dataset.tracking = 'waiting';
   $('retryRadar').hidden = true;
   ctx(frame).clearRect(0,0,VIEW.w,VIEW.h);
   $('name').textContent = names.includes(name) ? 'Demo · '+name : name;
-  $('cameraQuick').querySelector('span').textContent = name === 'Webcam' ? 'Stop camera' : 'Use webcam';
+  camera = name === 'Webcam';
+  cameraLabel(camera ? 'Cancel' : 'Use webcam');
   for (const b of $('scenes').children) b.setAttribute('aria-pressed',b.dataset.name === name);
   drawer.close();
   message('');
 }
+
+function cameraLabel(text) { $('cameraQuick').querySelector('span').textContent = text; }
 
 function demo(i) {
   index = i;
@@ -140,14 +162,14 @@ function demo(i) {
   $('scan').dataset.tracking = 'demo';
   scene = new DemoScene(Number(query.get('seed')) || 42,i);
   loading = false;
-  pause(false);
+  pause(still.matches);
   for (let n=-29;n<=0;n++) {
     scene.step(1/15);
     observe(scene.detections(),n/15);
   }
   scene.draw(ctx(frame));
   configureGroups();
-  stage.animate([{opacity:.25},{opacity:1}],{duration:350});
+  if (!still.matches) stage.animate([{opacity:.25},{opacity:1}],{duration:350});
 }
 
 async function useVideo(file) {
@@ -167,6 +189,7 @@ async function useVideo(file) {
     await video.play();
     if (current !== token) return;
     loading = false;
+    if (camera) cameraLabel('Stop camera');
     pause(false);
     tick(0);
     trackVideo();
@@ -177,47 +200,54 @@ async function useVideo(file) {
   }
 }
 
+// Resolves after the browser has drawn, so a notice shows before a freeze. Hidden tabs do not draw.
+const painted = () => new Promise(ok => { requestAnimationFrame(() => setTimeout(ok)); setTimeout(ok,300); });
+
+// The video plays on between our frames, so read its time from the real clock.
+function videoNow() { return game.now+frameStep(performance.now()-last,true); }
+
 async function trackVideo() {
   const current = token;
   $('retryRadar').hidden = true;
   $('scan').dataset.tracking = 'waiting';
+  game.fault = null;
   message('');
   render();
-  let timer;
   try {
-    const net = await Promise.race([loadDetector(), new Promise((_,reject) => {
-      timer = setTimeout(reject,30000);
-    })]);
-    clearTimeout(timer);
+    const net = await loadDetector(() => {
+      if (current !== token) return;
+      $('scan').dataset.tracking = 'starting';
+      render();
+      return painted();
+    });
     if (current !== token) return;
     message('');
     let lastFrame = -1;
     while (current === token) {
       if (!paused && video.readyState >= 2 && video.currentTime !== lastFrame) {
         if (video.currentTime < lastFrame) {
-          tracker.reset();
-          if (sides) sides = new Sides(game.rule);
+          tracker.rewind(videoNow());
         }
         lastFrame = video.currentTime;
-        const at = game.now;
-        // Reuse the clean view for 4K sources to avoid a full-resolution tensor.
-        const found = await detect(net,video.videoWidth > 1920 ? frame : video);
+        const at = videoNow();
+        const found = await detect(net,video);
         if (current !== token) return;
-        observe(found,Math.max(at,game.now-.15));
+        observe(found,at);
         game.tracking = true;
         $('scan').dataset.tracking = 'live';
       }
       await new Promise(resolve => setTimeout(resolve,30));
     }
-  } catch {
+  } catch (error) {
     if (current !== token) return;
+    game.fault = error?.phase === 'download' ? null : 'failed';
     tracker.reset();
     game.tracking = false;
     $('scan').dataset.tracking = 'offline';
     $('retryRadar').hidden = false;
     render();
     message('Video continues without tracking.');
-  } finally { clearTimeout(timer); }
+  }
 }
 $('retryRadar').onclick = trackVideo;
 
@@ -226,6 +256,15 @@ function recordingUI(active) {
   document.body.classList.toggle('recording',active);
   $('record').querySelector('span').textContent = active ? 'Stop' : 'Record';
   $('pause').disabled = active;
+  for (const b of document.querySelectorAll('.share')) b.disabled = active;
+  for (const b of document.querySelectorAll('.sf-rec')) delete b.dataset.time;
+}
+function recordingTime(seconds) {
+  const text = Math.min(duration,Math.floor(seconds))+' / '+duration+'s', b = $(section).querySelector('.sf-rec');
+  if (b.dataset.time !== text) b.dataset.time = text;
+}
+function results() {
+  return ['strong','b'].map(tag => $(section).querySelector('.result '+tag).textContent);
 }
 function stopRecording() {
   if (!recorder.active) return;
@@ -237,15 +276,16 @@ function record() {
   if (recorder.active) return stopRecording();
   if (!Recorder.supported) return message('Canvas recording unavailable in this browser.');
   if (loading) return;
-  if (activeMode?.canRecord && !activeMode.canRecord()) return message('Open an interview video or use your webcam and wait for mesh loading to finish.');
+  if (activeMode?.canRecord && !activeMode.canRecord()) return message('Wait for the video to finish loading.');
   if (!activeMode && !scene && !game.tracking) return message('Wait for the tracker or retry tracking before recording.');
   if (activeMode) {
     activeMode.tick(0,0);
     activeMode.drawExport(ctx(output),0);
   } else {
     pause(false);
-    exportRadar();
+    exportRadar(ctx(output));
   }
+  ending = null;
   started = performance.now();
   try {
     recorder.start();
@@ -253,8 +293,32 @@ function record() {
   } catch { message('This browser could not start recording.'); }
 }
 
+async function share() {
+  if (recorder.active) return;
+  if (!activeMode && !scene && !game.tracking) return message('Wait for the tracker or retry tracking before sharing.');
+  const m = activeMode, from = section, [head,line] = results();
+  const text = m?.shareText?.() ?? (m ? `${head}. ${line}. (Parody)` : radarShareText(head,line));
+  const hash = m ? m.shareHash?.() ?? (section === 'talk' ? '#talk' : '') : '#radar';
+  try {
+    await openShare({draw:c => m ? m.drawExport(c,null) : exportRadar(c),text,hash});
+    if (section !== from) closeShare();
+  } catch { message('Could not make the share image. Try again.'); }
+}
+document.addEventListener('click',e => { if (e.target.closest?.('.result-bar .share')) share(); });
+
+function closeShare() { document.querySelector('.share-dialog')?.close(); }
+
+function linked() {
+  const {hash} = location;
+  return hash.startsWith('#bio=') ? 'selfie' : hash === '#talk' ? 'talk' : hash === '#radar' ? 'scan' : null;
+}
+function go(name) {
+  if (name !== section && location.hash) history.replaceState(null,'',location.pathname+location.search);
+  mode(name);
+}
 function mode(name) {
   if (!$(name).hidden) return;
+  if (viewer.classList.contains('big')) $('expand').click();
   stopRecording();
   activeMode?.stop();
   if (!scene) demo(index);
@@ -262,6 +326,7 @@ function mode(name) {
     $(id).hidden = name !== id;
     $(button).setAttribute('aria-pressed', name === id);
   }
+  section = name;
   message('');
   if (name === 'talk') activeMode = talk ??= initTalk($('talk'), record);
   else if (name === 'selfie') activeMode = selfie ??= initSelfie($('selfie'), record);
@@ -279,13 +344,12 @@ function palette(lavender) {
 }
 function move(value) {
   game.divider = Math.max(0,Math.min(1,value));
-  divider.style.left = game.divider*100+'%';
   divider.setAttribute('aria-valuenow',Math.round(game.divider*100));
   render();
 }
 function drag(e) {
-  const rect = stage.getBoundingClientRect();
-  move((e.clientX-rect.left)/rect.width);
+  const {left} = stage.getBoundingClientRect(), view = fitRect(stage.clientWidth,stage.clientHeight);
+  move((e.clientX-left-view.x)/view.w);
 }
 divider.onpointerdown = e => { divider.setPointerCapture(e.pointerId); drag(e); };
 divider.onpointermove = e => { if (divider.hasPointerCapture(e.pointerId)) drag(e); };
@@ -298,12 +362,13 @@ divider.onkeydown = e => {
 $('drag').onchange = configureGroups;
 $('expand').onclick = () => {
   const big = viewer.classList.toggle('big');
-  $('expand').setAttribute('aria-label',big ? 'Exit expanded scan' : 'Expand scan');
+  $('expand').setAttribute('aria-label',big ? 'Exit expanded video' : 'Expand video');
+  for (const el of document.querySelectorAll('header,nav,#scan .result-bar,footer')) el.inert = big;
   render();
 };
-$('scanMode').onclick = () => mode('scan');
-$('bioMode').onclick = () => mode('selfie');
-$('talkMode').onclick = () => mode('talk');
+$('scanMode').onclick = () => go('scan');
+$('bioMode').onclick = () => go('selfie');
+$('talkMode').onclick = () => go('talk');
 $('controls').onclick = () => drawer.showModal();
 drawer.onclick = e => {
   if (e.target !== drawer) return;
@@ -325,7 +390,7 @@ $('file').onchange = e => {
   e.target.value = '';
   if (file) { drawer.close(); useVideo(file); }
 };
-$('cameraQuick').onclick = () => video.srcObject ? demo(index) : useVideo();
+$('cameraQuick').onclick = () => camera ? demo(index) : useVideo();
 $('pause').onclick = () => pause(!paused);
 $('record').onclick = record;
 for (const r of rules) $('rule').add(new Option(r.title[0]+r.title.slice(1).toLowerCase(),r.id));
@@ -339,20 +404,36 @@ addEventListener('keydown',e => {
   if (e.key === 'Escape' && viewer.classList.contains('big')) $('expand').click();
 });
 
+addEventListener('hashchange',() => {
+  if (!linked()) return;
+  closeShare();
+  drawer.close();
+  mode(linked());
+  scrollTo(0,0);
+});
+new ResizeObserver(() => { if (!activeMode) render(); }).observe(stage);
+// Hidden tabs stop drawing, which would leave a frozen clip.
+document.addEventListener('visibilitychange',() => { if (document.hidden) stopRecording(); });
+
 demo(0);
 palette(false);
-let last = performance.now();
+if (linked()) mode(linked());
 function loop(time) {
-  const dt = Math.max(0,Math.min(.1,(time-last)/1000));
+  const dt = frameStep(time-last), real = frameStep(time-last,true);
   last = time;
   const seconds = recorder.active ? elapsed() : null;
   if (activeMode) activeMode.tick(dt,seconds);
   else if (!paused && !loading) {
-    tick(dt);
+    tick(scene ? dt : real);
   }
   if (recorder.active) {
     if (activeMode) activeMode.drawExport(ctx(output),seconds);
-    else exportRadar();
+    else exportRadar(ctx(output));
+    if (seconds > duration-outro) {
+      ending ??= results();
+      drawEndCard(ctx(output),...ending,(seconds-duration+outro)/.35);
+    }
+    recordingTime(seconds);
     if (seconds >= duration) stopRecording();
   }
   requestAnimationFrame(loop);
