@@ -218,3 +218,113 @@ test('movement pops leave with the face, caption pops stay',async () => {
   assert.deepEqual(next(),['+6 yacht']);
   talk.stop();
 });
+
+const srt = `1
+00:00:01,000 --> 00:00:03,000
+We have a vesting cliff
+
+2
+00:00:05,000 --> 00:00:07,000
+so we split the bill
+`;
+async function footage() {
+  const asked = [], talk = mount(false,() => ({faceLandmarks:[]}),{videoWidth:1080,videoHeight:1920}), {video,$} = talk;
+  navigator.mediaDevices.getUserMedia = async options => { asked.push(options); throw new Error('no camera'); };
+  URL.createObjectURL = () => 'blob:clip';
+  URL.revokeObjectURL = () => {};
+  let now = 0;
+  Object.defineProperty(video,'currentTime',{configurable:true,get:() => now,set(value) { now = value; video.onseeking?.(); setTimeout(() => video.onseeked?.()); }});
+  Object.assign(video,{duration:14,readyState:2,paused:true,videoWidth:1080,videoHeight:1920,
+    play:async () => { video.paused = false; },pause() { video.paused = true; }});
+  $('input').onchange({target:{files:[{}]}});
+  await new Promise(resolve => setTimeout(resolve,5));
+  const bytes = new TextEncoder().encode(srt).buffer;
+  const add = async (buffer = bytes) => $('.cue-file').onchange({target:{files:[{size:buffer.byteLength,arrayBuffer:async () => buffer}]}});
+  // Playback moves without a seek event. A seek or a loop has one.
+  const at = t => { now = t; talk.drawn.length = 0; talk.talk.tick(.05,null); return talk.drawn.map(source => source.text); };
+  return {...talk,asked,add,at,seek:t => { video.currentTime = t; }};
+}
+
+test('subtitles show, score and pop by video time, through seeks and loops',async () => {
+  const {talk,add,at,seek,score,$} = await footage();
+  at(2);
+  assert.equal(score(),'Looking for a face');
+  await add();
+  assert.equal($('.cue-note').textContent,'2 lines, 2 with points.');
+  assert.ok(at(1.5).includes('We have a vesting cliff'));
+  assert.equal(score(),'50 / 100');
+  assert.ok(at(3).includes('+8 vesting cliff'));
+  assert.equal(score(),'58 / 100');
+  assert.ok(at(7).includes('−10 split the bill'));
+  assert.equal(score(),'40 / 100');
+  seek(3); at(3);
+  assert.equal(score(),'58 / 100');
+  seek(0); at(0);
+  assert.equal(score(),'50 / 100');
+  $('#talk-caption').value = 'yacht';
+  const over = at(2);
+  assert.ok(over.includes('yacht') && !over.includes('We have a vesting cliff'));
+  const typed = at(3);
+  assert.equal(score(),'56 / 100');
+  assert.ok(typed.includes('+6 yacht') && !typed.includes('+8 vesting cliff'));
+  talk.stop();
+});
+
+test('removing subtitles, a bad file or a new source leaves none behind',async () => {
+  const {talk,add,at,score,$} = await footage();
+  await add(); at(3);
+  await add(new TextEncoder().encode('not subtitles').buffer);
+  assert.match($('.cue-note').textContent,/^No subtitle lines/);
+  at(3);
+  assert.equal(score(),'58 / 100');
+  $('.no-cues').onclick(); at(3);
+  assert.equal(score(),'Looking for a face');
+  assert.equal(talk.footage(),null);
+  await add(); at(3);
+  assert.ok(talk.footage());
+  $('input').onchange({target:{files:[{}]}});
+  await new Promise(resolve => setTimeout(resolve,5));
+  at(3);
+  assert.equal(score(),'Looking for a face');
+  assert.equal($('.cues').textContent,'Add subtitles');
+  talk.stop();
+});
+
+test('recording with subtitles plays the clip once from the start and holds its last frame',async () => {
+  const {talk,video,asked,add,at,score} = await footage();
+  at(6);
+  await talk.prepare();
+  assert.equal(video.currentTime,6,'without subtitles the video is left where it is');
+  await add(); at(6);
+  await talk.prepare();
+  assert.deepEqual([video.currentTime,video.paused],[0,true]);
+  talk.tick(0,0);
+  assert.deepEqual([video.paused,video.loop,score()],[false,false,'50 / 100']);
+  assert.deepEqual(talk.footage(),{length:14,over:false});
+  Object.defineProperty(video,'currentTime',{configurable:true,value:14});
+  talk.tick(.05,14);
+  assert.deepEqual([video.paused,talk.footage().over,score()],[true,true,'40 / 100']);
+  talk.tick(.05,null);
+  assert.deepEqual([video.paused,video.loop],[false,true]);
+  assert.deepEqual(asked,[]);
+  talk.stop();
+});
+
+test('a video that learns its length late gets its last line back in range',async () => {
+  const {talk,video,add,at,score} = await footage();
+  video.duration = 1.5;
+  await add(); at(7);
+  assert.notEqual(score(),'40 / 100');
+  video.duration = 14;
+  video.ondurationchange();
+  at(7);
+  assert.equal(score(),'40 / 100');
+  talk.stop();
+});
+
+test('the camera is only ever asked for pictures',async () => {
+  const {asked,$} = await footage();
+  $('.webcam').onclick();
+  await new Promise(resolve => setTimeout(resolve,5));
+  assert.deepEqual(asked,[{video:true,audio:false}]);
+});

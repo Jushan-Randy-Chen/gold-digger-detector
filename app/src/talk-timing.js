@@ -94,8 +94,41 @@ function headTurn(samples) {
 }
 
 // Count movement over a rolling window. Missing landmarks contribute nothing.
-export function liveScore(samples, time, caption = '') {
+export function liveScore(samples, time, caption = '', banked = 0) {
   const recent = samples.filter(s => time-s.time <= 2), first = recent[0], last = recent.at(-1);
   const blinks = last ? last.blinks-first.blinks : 0, moves = last ? last.moves-first.moves : 0;
-  return total(blinks*6+moves*3+Math.round(headTurn(recent)*16)+bonus(caption));
+  return total(blinks*6+moves*3+Math.round(headTurn(recent)*16)+(caption ? bonus(caption) : banked));
+}
+
+// Subtitles have no word times, so a line lands where its last scoring phrase ends in the text.
+function landing(at, end, text) {
+  const ends = scoreBio(text).signals.flatMap(({matches}) => matches.map(match => text.lastIndexOf(match)+match.length));
+  return at+(end-at)*(Math.max(0,...ends)/text.length || 1);
+}
+export function cueLines(cues, duration = Infinity) {
+  const landed = [];
+  const lines = cues.filter(cue => cue.at < duration).map(({at,end,lines},i) => {
+    // Rolling captions repeat the previous line while the next one appears. Score it once.
+    const before = cues[i-1], rolling = before && at-before.end < .1;
+    const fresh = lines.filter(line => !(rolling && before.lines.includes(line))).join(' ');
+    const points = linePoints(fresh), hit = Math.min(landing(at,end,fresh || ' '),duration-.1);
+    return {at,end,text:lines.join(' '),points,hit,sum:points.reduce((n,p) => n+p.delta,0)};
+  });
+  for (const line of lines.toSorted((a,b) => a.hit-b.hit)) {
+    for (const point of line.points) {
+      const taken = landed.filter(p => p.hit > line.hit-POP).map(p => p.slot);
+      const slot = [0,1,2,3].find(i => !taken.includes(i));
+      if (slot !== undefined) landed.push({...point,slot,side:1,hit:line.hit});
+    }
+  }
+  return {lines,scoring:lines.filter(l => l.sum).sort((a,b) => a.hit-b.hit),landed};
+}
+// How spoken points last: gains add up line by line, and each line counts for 20 seconds.
+// A line that loses points wipes the gains before it, so a punchline drops the score at once.
+// It depends only on the video time, so seeking, looping and pausing always give the same score.
+export function cueShow({lines,scoring,landed}, time) {
+  let banked = 0;
+  for (const {hit,sum} of scoring) if (hit <= time && time-hit <= LOOP) banked = sum < 0 && banked > 0 ? sum : banked+sum;
+  return {line:lines.findLast(l => time >= l.at && time < l.end)?.text ?? '',banked,
+    pops:landed.map(p => ({...p,age:time-p.hit})).filter(p => p.age >= 0 && p.age < POP)};
 }

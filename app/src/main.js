@@ -5,7 +5,7 @@ import { RULES, Sides, Tags, toMotion } from './rules.js';
 import { DemoScene } from './scene.js';
 import { drawStage, resultBar, drawExport, drawEndCard, radarResult, radarShareText } from './hud.js';
 import { loadDetector, detect, videoRect } from './detector.js';
-import { Recorder } from './recorder.js';
+import { Recorder, cardStart } from './recorder.js';
 import { initSelfie } from './selfie.js';
 import { openShare } from './share.js';
 
@@ -23,7 +23,7 @@ const ctx = canvas => canvas.getContext('2d');
 const surface = size => Object.assign(document.createElement('canvas'), { width: size.w, height: size.h });
 const frame = surface(VIEW), output = surface(STAGE), clip = surface(STAGE), video = $('video');
 const tracker = new Tracker(), recorder = new Recorder(output,{
-  onsaved: type => { recordingUI(false); message(type === 'mp4' ? 'Clip saved as MP4, ready for X.' : 'Clip saved as WebM. X only takes MP4, so convert it first.'); },
+  onsaved: (type,audio) => { recordingUI(false); message(type === 'mp4' ? audio === 'opus' ? 'Clip saved as MP4 with Opus sound. X may want AAC, so check it there.' : 'Clip saved as MP4, ready for X.' : 'Clip saved as WebM. X only takes MP4, so convert it first.'); },
   onempty: () => message('That was too short to save.'),
   onerror: () => { recordingUI(false); message('Recording failed. Press Record to try again.'); },
 });
@@ -31,7 +31,7 @@ const drawer = $('drawer'), divider = $('divider'), viewer = stage.parentElement
 const game = { divider: .5, colors: ['#ffdc66','#bca4ff'], now: 0 };
 let scene, index = 0, sides, tags = new Tags(), count = new SteadyCount(), sample = 0, paused = false, selfie, talk, activeMode, section = 'scan', ending;
 let last = performance.now();
-let token = 0, fileUrl, loading = false, camera = false, messageTimer, started;
+let token = 0, fileUrl, loading = false, camera = false, messageTimer, started, card, arming = false;
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 const duration = 20, outro = 2.5;
 const slots = new Map(), clipSlots = new Map();
@@ -260,7 +260,8 @@ function recordingUI(active) {
   for (const b of document.querySelectorAll('.sf-rec')) delete b.dataset.time;
 }
 function recordingTime(seconds) {
-  const text = Math.min(duration,Math.floor(seconds))+' / '+duration+'s', b = $(section).querySelector('.sf-rec');
+  const cut = activeMode?.footage?.(), total = Math.round(cut ? cut.length+outro : duration);
+  const text = Math.min(total,Math.floor(seconds))+' / '+total+'s', b = $(section).querySelector('.sf-rec');
   if (b.dataset.time !== text) b.dataset.time = text;
 }
 function results() {
@@ -271,13 +272,20 @@ function stopRecording() {
   recorder.stop();
   recordingUI(false);
 }
-function record() {
+async function record() {
   drawer.close();
   if (recorder.active) return stopRecording();
   if (!Recorder.supported) return message('Canvas recording unavailable in this browser.');
-  if (loading) return;
+  if (loading || arming) return;
   if (activeMode?.canRecord && !activeMode.canRecord()) return message('Wait for the video to finish loading.');
   if (!activeMode && !scene && !game.tracking) return message('Wait for the tracker or retry tracking before recording.');
+  const from = activeMode;
+  let audio = null;
+  if (from?.prepare) {
+    arming = true;
+    try { audio = await from.prepare(); } catch {} finally { arming = false; }
+    if (activeMode !== from || document.hidden || !from.canRecord()) return from.resume();
+  }
   if (activeMode) {
     activeMode.tick(0,0);
     activeMode.drawExport(ctx(output),0);
@@ -285,10 +293,10 @@ function record() {
     pause(false);
     exportRadar(ctx(output));
   }
-  ending = null;
+  ending = card = null;
   started = performance.now();
   try {
-    recorder.start();
+    recorder.start(audio);
     recordingUI(true);
   } catch { message('This browser could not start recording.'); }
 }
@@ -429,12 +437,13 @@ function loop(time) {
   if (recorder.active) {
     if (activeMode) activeMode.drawExport(ctx(output),seconds);
     else exportRadar(ctx(output));
-    if (seconds > duration-outro) {
+    card ??= cardStart(seconds,activeMode?.footage?.(),duration-outro);
+    if (card != null) {
       ending ??= results();
-      drawEndCard(ctx(output),...ending,(seconds-duration+outro)/.35);
+      drawEndCard(ctx(output),...ending,(seconds-card)/.35);
     }
     recordingTime(seconds);
-    if (seconds >= duration) stopRecording();
+    if (card != null && seconds >= card+outro) stopRecording();
   }
   requestAnimationFrame(loop);
 }

@@ -20,11 +20,11 @@ Then open [localhost:8000](http://localhost:8000). It is plain JavaScript with n
 
 ## Three modes
 
-- **Talk** plays a 20-second scripted pitch as soon as you open it. The portrait blinks, the points pop, and the last line ruins everything. Pause it whenever you like. You can also open a video, use your webcam or type your own caption.
+- **Talk** plays a 20-second scripted pitch as soon as you open it. The portrait blinks, the points pop, and the last line ruins everything. Pause it whenever you like. You can also open a video, use your webcam or type your own caption. Add an `.srt` or `.vtt` file to a video and each line scores as it is spoken.
 - **Radar** follows people and tags them by how they move. Standing still is "Vesting". Walking away is "Exit strategy". Two people close together are in "Merger talks". It opens on an animated rooftop, so nobody real is involved until you add a video. Real people get a plain headcount and the walking tags, not the date jokes.
 - **Selfie & Bio** scores a made-up dating bio. Write one, or press **Surprise me**. Add a photo and it gets a face mesh, which is decoration. The score never looks at the picture.
 
-**Record** saves a 20-second clip. Use Chrome if it’s going on X: it saved MP4 in our tests, while Firefox saves WebM, which X doesn’t accept. **Share** makes an image card, and in Selfie & Bio a link to your bio as well.
+**Record** saves a 20-second clip. A video you open in Talk keeps its sound, and everything else is silent. With subtitles, the clip starts at the top of the video. Use Chrome if it’s going on X: it saved MP4 in our tests, while Firefox saves WebM, which X doesn’t accept. **Share** makes an image card, and in Selfie & Bio a link to your bio as well.
 
 ## How points work
 
@@ -41,7 +41,7 @@ Everyone starts at 50. Phrases move you up or down, and the result stays between
 
 Pairs like fiancé and fiancée score the same, and saying you are Dutch scores nothing. Going Dutch costs you 6.
 
-Talk also adds points for blinks, mouth movement and turning your head. Holding still earns nothing. Radar gives tags and a head count, but no points. The [app notes](app/README.md) have every cue, tag and known limit.
+Subtitle lines use the same list. Their points add up until a line loses some, which wipes the gains before it. Talk also adds points for blinks, mouth movement and turning your head. Holding still earns nothing. Radar gives tags and a head count, but no points. The [app notes](app/README.md) have every cue, tag and known limit.
 
 ## How it differs from a real detector
 
@@ -49,14 +49,14 @@ It admits it is fake. That is most of it.
 
 - The scores are a word list and some counting. You can read [the whole thing](app/src/bio-parody.js) in a few minutes.
 - The face and person tracking is real, off-the-shelf software. It tells the app where a face or a person is. The meaning we attach to that is invented.
-- Points come from typed words and movement. Looks, gender, age, ethnicity and identity are never inputs.
+- Points come from typed or subtitled words and movement. It doesn’t listen to the audio. Looks, gender, age, ethnicity and identity are never inputs.
 - "Parody / Simulated" is on the page and on every exported image and clip.
 
 Please don't use it to judge an actual person. It has no idea.
 
 ## Privacy
 
-Photos, video and text are processed in your browser. There is no backend and no analytics, and the app never asks for a microphone.
+Photos, video, sound, subtitles and text are processed in your browser. There is no backend and no analytics. The app never asks for a microphone: the only sound it can record is the track already in a video you opened in Talk.
 
 The built-in demos load nothing from other sites. When you open a photo or video, or turn on the webcam, the browser downloads the tracking software from `cdn.jsdelivr.net` and `storage.googleapis.com`. Those hosts see an ordinary web request. Your pictures and frames are not sent.
 
